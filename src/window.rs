@@ -7,18 +7,22 @@ use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{
     GetLastError, SetLastError, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WIN32_ERROR, WPARAM,
 };
-use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, HBRUSH};
+use windows::Win32::Graphics::Gdi::{HBRUSH, HDC};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW,
-    GetWindowLongPtrW, LoadCursorW, MessageBoxW, MoveWindow, PostQuitMessage, RegisterClassExW,
-    SetWindowLongPtrW, ShowWindow, TranslateMessage, UnregisterClassW, CS_HREDRAW, CS_VREDRAW,
-    CW_USEDEFAULT, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_WANTRETURN,
-    GWLP_USERDATA, HICON, HMENU, IDC_ARROW, MB_ICONERROR, MB_OK, MESSAGEBOX_STYLE, MSG,
-    SW_SHOWNORMAL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_DESTROY, WM_SETFOCUS, WM_SIZE, WNDCLASSEXW,
-    WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClassLongPtrW,
+    GetClientRect, GetMessageW, GetWindowLongPtrW, LoadCursorW, MessageBoxW, MoveWindow,
+    PostQuitMessage, RegisterClassExW, SetWindowLongPtrW, ShowWindow, TranslateMessage,
+    UnregisterClassW, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, ES_AUTOHSCROLL, ES_AUTOVSCROLL,
+    ES_LEFT, ES_MULTILINE, ES_WANTRETURN, GCLP_HBRBACKGROUND, GWLP_USERDATA, HICON, HMENU,
+    IDC_ARROW, MB_ICONERROR, MB_OK, MESSAGEBOX_STYLE, MSG, SW_SHOWNORMAL, WINDOW_EX_STYLE,
+    WINDOW_STYLE, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_SETFOCUS, WM_SIZE,
+    WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    WS_VSCROLL,
 };
+
+use crate::theme;
 
 const WINDOW_CLASS_NAME: PCWSTR = w!("JustNotesMainWindow");
 const WINDOW_TITLE: PCWSTR = w!("JustNotes");
@@ -49,6 +53,9 @@ pub fn run() -> Result<(), String> {
     let cursor = unsafe { LoadCursorW(None, IDC_ARROW) }
         .map_err(|error| format!("failed to load arrow cursor: {error}"))?;
 
+    // Kept alive until after UnregisterClassW below; ThemeResources::drop deletes the brush.
+    let theme = theme::ThemeResources::new()?;
+
     let window_class = WNDCLASSEXW {
         cbSize: size_of::<WNDCLASSEXW>() as u32,
         style: WNDCLASS_STYLES(CS_HREDRAW.0 | CS_VREDRAW.0),
@@ -58,10 +65,7 @@ pub fn run() -> Result<(), String> {
         hInstance: hinstance,
         hIcon: HICON::default(),
         hCursor: cursor,
-        // (COLOR_WINDOW + 1) is the documented pseudohandle for the system window brush.
-        hbrBackground: HBRUSH(std::ptr::without_provenance_mut(
-            (COLOR_WINDOW.0 + 1) as usize,
-        )),
+        hbrBackground: theme.background_brush(),
         lpszMenuName: PCWSTR::null(),
         lpszClassName: WINDOW_CLASS_NAME,
         hIconSm: HICON::default(),
@@ -150,6 +154,9 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
     let edit_hwnd = create_edit_control(hwnd, hinstance)?;
     resize_edit_to_client(hwnd, edit_hwnd)?;
     set_edit_handle(hwnd, edit_hwnd)?;
+
+    // The dark title bar is best effort: unsupported Windows versions keep the native title bar.
+    let _ = theme::apply_dark_title_bar(hwnd);
 
     // SAFETY: `hwnd` is the live main window. ShowWindow returns the previous visibility
     // state, not success/failure, so the result is intentionally not treated as an error.
@@ -253,6 +260,13 @@ fn edit_handle(hwnd: HWND) -> HWND {
     HWND(raw as *mut c_void)
 }
 
+fn background_brush(hwnd: HWND) -> HBRUSH {
+    // SAFETY: `hwnd` is the live main window; GCLP_HBRBACKGROUND only reads the class brush
+    // registered in run(), which remains alive for the lifetime of the window class.
+    let raw = unsafe { GetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND) };
+    HBRUSH(raw as *mut c_void)
+}
+
 unsafe extern "system" fn window_proc(
     hwnd: HWND,
     msg: u32,
@@ -265,6 +279,18 @@ unsafe extern "system" fn window_proc(
 
 fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
+        // EDIT controls (and the static/disabled variant) ask their parent for text and
+        // background colors here. Return the owned class brush, never a temporary GDI object.
+        WM_CTLCOLOREDIT | WM_CTLCOLORSTATIC => {
+            let brush = background_brush(hwnd);
+            if !brush.is_invalid() {
+                theme::color_edit_control(HDC(wparam.0 as *mut c_void));
+                return LRESULT(brush.0 as isize);
+            }
+            // SAFETY: `hwnd` is the live window receiving this message; if the class brush is
+            // unexpectedly unavailable, let the default procedure provide fallback colors.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
         WM_SIZE => {
             let edit_hwnd = edit_handle(hwnd);
             if !edit_hwnd.is_invalid() {

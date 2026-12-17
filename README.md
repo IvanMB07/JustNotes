@@ -32,11 +32,12 @@ The repository now contains a native Win32 GUI executable and the initial Rust c
 - `target/release/justnotes.exe`, a Windows GUI-subsystem executable with:
   - a resizable native Win32 main window titled `JustNotes`;
   - a standard Win32 message loop;
-  - a functional multiline native `EDIT` control that fills the client area, resizes with the window, and receives initial focus.
-- Unit tests for the document model, application-state transitions, and UTF-16 conversion helper (26 tests total).
+  - an integrated dark theme: charcoal `#191B20` background, soft white `#ECEEF2` text, a native dark title bar through DWM when supported, and native system selection/caret behavior;
+  - a functional multiline native `EDIT` control with dark colors that fills the client area, resizes with the window, and receives initial focus.
+- Unit tests for the document model, application-state transitions, UTF-16 conversion helper, and theme palette/COLORREF conversion (28 tests total).
 - GitHub Actions validation on Windows x64.
 
-The following documented features are **not implemented yet**: native menus, New/Open/Save/Save As, unsaved-change prompts, dynamic window title from the active document, startup file paths and drag-and-drop, tabs, encoding/EOL detection and file serialization, Find/Replace, zoom, word wrap, and preferences. The window and `EDIT` control are not yet connected to `AppState` or file operations.
+The following documented features are **not implemented yet**: native menus, New/Open/Save/Save As, unsaved-change prompts, dynamic window title from the active document, startup file paths and drag-and-drop, tabs, encoding/EOL detection and file serialization, Find/Replace, zoom, word wrap, configurable/selectable themes, and preferences. The window and `EDIT` control are not yet connected to `AppState` or file operations.
 
 ## Build and validation
 

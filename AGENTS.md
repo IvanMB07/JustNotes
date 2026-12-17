@@ -19,6 +19,7 @@ JustNotes is a lightweight, native Windows text editor written in Rust using Win
 - Use the native multiline Win32 EDIT control as the initial editing surface.
 - Model documents as Vec<Document> plus an active-document identity/index from the first implementation.
 - Keep `Document` free of Win32 handles. The Win32 UI layer (`src/window.rs`) creates and destroys native windows/EDIT controls; any document-to-control association belongs in UI-layer state. See ADR-0003.
+- Keep the fixed dark palette and GDI resources centralized in `src/theme.rs`; own the background brush with RAII, do not create GDI objects per paint or inside the window procedure, and treat DWM title-bar requests as best-effort. See ADR-0004.
 - Commands affecting text or files must operate on the active Document.
 - Keep file bytes/encoding/EOL handling separate from the EDIT control's in-memory representation.
 - Record material architectural changes as ADRs in docs/decisions/.

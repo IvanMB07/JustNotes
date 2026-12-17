@@ -25,7 +25,7 @@ JustNotes is a lightweight alternative to the classic Windows Notepad workflow: 
 | FR-13 | Provide Go To Line, Select All, and date/time insertion. | 3 | Not implemented |
 | FR-14 | Provide zoom controls. | 3 | Not implemented |
 | FR-15 | Support optional word wrap and status information. | 3 | Not implemented |
-| FR-16 | Allow font and theme customization. | 4 | Not implemented |
+| FR-16 | Allow font and theme customization. | 4 | Fixed integrated dark theme implemented; configurable font/theme selection and light theme not implemented |
 | FR-17 | Persist user preferences. | 4 | Not implemented |
 | FR-18 | Provide a basic settings dialog. | 4 | Not implemented |
 
@@ -33,14 +33,18 @@ JustNotes is a lightweight alternative to the classic Windows Notepad workflow: 
 
 | ID | Requirement | Verification | Current status |
 |---|---|---|---|
-| NFR-01 | Use native Win32 UI; no UI framework runtime. | Dependency and binary inspection | **Implemented**: Native Win32 main window and EDIT control; menus/dialogs pending; no UI framework dependency |
-| NFR-02 | Target Windows 10/11 x64. | Build and runtime tests on supported versions | Windows x64 CI builds; local smoke check on one Windows environment; broad compatibility not yet verified |
+| NFR-01 | Use native Win32 UI; no UI framework runtime. | Dependency and binary inspection | **Implemented**: Native Win32 main window and EDIT control with integrated dark theme and best-effort DWM dark title bar; menus/dialogs pending; no UI framework dependency |
+| NFR-02 | Target Windows 10/11 x64. | Build and runtime tests on supported versions | Windows x64 CI builds; local smoke check on one Windows environment; dark title-bar fallback and broad compatibility not yet verified |
 | NFR-03 | Produce a standalone release executable. | Clean-machine execution test | **Implemented**: Release build produces `target/release/justnotes.exe` and starts locally; clean-machine test pending |
-| NFR-04 | Minimize resource use and executable size; targets are measured, not assumed. | Repeatable comparison against Windows Notepad | Not measured |
-| NFR-05 | Handle Unicode text, including accented characters and emoji. | Automated and manual test corpus | Unicode filename title tests; UTF-16 helper tests; EDIT text round-trip smoke-tested with accents/emoji; file round-trip not implemented |
+| NFR-04 | Minimize resource use and executable size; targets are measured, not assumed. | Repeatable comparison against Windows Notepad | Not measured; local smoke check observed stable GDI object count across resize/repaint cycles |
+| NFR-05 | Handle Unicode text, including accented characters and emoji. | Automated and manual test corpus | Unicode filename title tests; UTF-16 helper tests; EDIT text round-trip smoke-tested with accents/emoji in the dark theme; file round-trip not implemented |
 | NFR-06 | Keep operations responsive for representative text files. | Repeatable manual performance checks | Not measured |
-| NFR-07 | Apply test-driven development to behavior-sized changes. | Review commits/diffs and observe Red-Green-Refactor evidence | Workflow adopted; 26 unit tests; Red-Green observed for the UTF-16 conversion helper; Win32 behavior covered by manual/smoke checks |
-| NFR-08 | Keep CI green for every published change. | GitHub Actions on pushes and pull requests | Windows x64 CI configured; PR #4 passed both jobs for the Win32 change |
+| NFR-07 | Apply test-driven development to behavior-sized changes. | Review commits/diffs and observe Red-Green-Refactor evidence | Workflow adopted; 28 unit tests; Red-Green observed for the UTF-16 conversion and theme COLORREF helpers; Win32/theme rendering behavior covered by manual/smoke checks |
+| NFR-08 | Keep CI green for every published change. | GitHub Actions on pushes and pull requests | Windows x64 CI configured; PR #4 runs both jobs for current commits; check the PR for the latest run status |
+
+## Implemented visual baseline
+
+The Phase 1 application uses one fixed dark theme: charcoal `#191B20` background, soft white `#ECEEF2` text, and a centrally defined orange accent `#FF7B1D` reserved for future interactive accents. Text selection, the caret, and scrollbars remain native Windows behavior; the native title bar uses DWM dark mode when supported and falls back to the system title bar otherwise. Configurable theme selection (FR-16) is still pending.
 
 ## Quality and acceptance criteria
 
