@@ -10,18 +10,20 @@ Priorities are low RAM use, small disk footprint, fast startup, and responsive e
 
 | Area | Status | Evidence / limitation |
 |---|---|---|
-| Cargo project foundation | Implemented | Cargo.toml, Cargo.lock, src/lib.rs |
-| Document model | Implemented | src/document.rs; path, modified state, encoding/EOL metadata, provisional EDIT-handle placeholder |
+| Cargo project foundation | Implemented | Cargo.toml, Cargo.lock, src/lib.rs, src/main.rs |
+| Document model | Implemented | src/document.rs; path, modified state, encoding/EOL metadata; no Win32 handles |
 | Application document state | Implemented | src/app.rs; collection, active index, add/select/close operations |
-| Core model tests | Implemented | 24 tests pass locally and in GitHub Actions |
-| Windows x64 CI | Implemented and verified | Formatting, Clippy, tests, check and release build passed in PR #2 |
-| Native Win32 window/message loop | Not started | No src/main.rs |
-| EDIT control, menus, dialogs and file I/O | Not started | No Win32 application behavior |
-| Tabs in the UI | Not started | Model supports multiple documents; no tab control |
+| Core and helper tests | Implemented | 28 tests pass locally (Document, AppState, UTF-16 conversion, theme palette/COLORREF conversion) |
+| Windows x64 CI | Configured | Windows x64 workflow runs both jobs; see current PR #4 checks for the latest result |
+| Native Win32 main window and message loop | **Implemented** | src/main.rs, src/window.rs; class registration, resizable window, message loop |
+| Native multiline EDIT editing surface | **Implemented** | src/window.rs; child EDIT fills client area and resizes with window; Unicode text smoke-tested |
+| Integrated dark theme | **Implemented** | src/theme.rs; charcoal `#191B20` background, soft white `#ECEEF2` text via `WM_CTLCOLOREDIT`/`WM_CTLCOLORSTATIC`, DWM dark title bar when supported (graceful fallback); fixed theme only |
+| Native menus, dialogs and file I/O | Not started | Next task: File/Edit/View menus and command routing |
+| Tabs in the UI | Not started | Model supports multiple documents; UI exposes one EDIT control |
 | Encoding/EOL detection and serialization | Not started | Metadata enums exist; no conversion/file implementation |
-| Performance measurements | Not started | No executable or comparable runtime measurements |
+| Performance measurements | Not started | Executable exists; memory, size, startup and responsiveness measurements pending |
 
-**Current build artifact:** cargo build --release builds the library target (libjustnotes.rlib), not justnotes.exe.
+**Current build artifact:** `cargo build --release` builds the library and `target/release/justnotes.exe`, a Windows GUI-subsystem executable.
 
 ## Key architectural decisions
 
@@ -30,7 +32,8 @@ Priorities are low RAM use, small disk footprint, fast startup, and responsive e
 - Target one native executable; no installer initially.
 - The model supports multiple documents from day one: AppState owns Vec<Document> and tracks the active document index.
 - Keep file bytes separate from the EDIT control's in-memory text representation.
-- **Win32 handle ownership is not finalized.** Document.edit_handle: Option<isize> is a placeholder, not a typed HWND or established ownership contract. Resolve this before integrating native controls; consider whether the UI layer should own HWND lifecycle and merely associate a handle with a document.
+- Native HWND ownership is documented in ADR-0003: the Win32 UI layer (`src/window.rs`) owns the main window and EDIT control; `Document` stores no Win32 handle, and any future document-to-control mapping belongs in the UI layer.
+- Integrated dark theme and GDI resource ownership are documented in ADR-0004: the palette and a single RAII-owned background brush live in `src/theme.rs`; DWM dark title-bar support is best-effort and version-dependent, with native fallback.
 
 ## Performance principles
 
@@ -43,21 +46,23 @@ Priorities are low RAM use, small disk footprint, fast startup, and responsive e
 
 ## Current Rust foundation
 
-The package is named justnotes, edition 2021, and uses windows = 0.58. Cargo.toml currently declares Win32 features including Win32_System_Ole, although no Win32 APIs are used yet; it also declares tempfile, which is not yet used by the current source. Revisit dependencies and feature gates when implementing concrete APIs, removing unused entries where appropriate.
+The package is `justnotes`, edition 2021, and uses `windows = 0.58` with only the Win32 features currently needed by the implementation: `Win32_Foundation`, `Win32_System_LibraryLoader`, `Win32_UI_WindowsAndMessaging`, `Win32_Graphics_Gdi`, `Win32_Graphics_Dwm`, and `Win32_UI_Input_KeyboardAndMouse`. The unused `tempfile` dev-dependency and speculative features were removed from the manifest.
 
-The release profile currently sets opt-level = "z", LTO, one codegen unit, stripping, and panic = "abort". These are configuration choices, not validated performance wins. Measure the executable once an executable target exists before making performance claims.
+The release profile sets `opt-level = "z"`, LTO, one codegen unit, stripping, and `panic = "abort"`. These are configuration choices, not validated performance wins. A release executable now exists; measure its size, memory use, and startup behavior before making performance claims.
 
 ## Target structure
 
-Current source files are src/lib.rs, src/document.rs, and src/app.rs. Likely future responsibilities:
+Current source files are `src/lib.rs`, `src/main.rs`, `src/document.rs`, `src/app.rs`, `src/theme.rs`, and `src/window.rs`. Likely future responsibilities:
 
-- main.rs: GUI entry point, main window, message loop.
-- app.rs: application state and document coordination.
-- menu.rs: native menus and command routing.
-- file.rs: file I/O, encoding and EOL conversion.
-- find.rs: find/replace integration.
-- settings.rs: user preferences.
-- win32.rs: shared Win32 helpers.
+- `main.rs`: GUI entry point and fatal-error reporting (implemented; delegates to `window.rs`).
+- `window.rs`: Win32 window class, main window, message loop, EDIT control, handle lifecycle and color-message routing (implemented for the Phase 1 surface).
+- `theme.rs`: fixed dark palette, GDI brush ownership, EDIT coloring and DWM dark title-bar request (implemented).
+- `app.rs`: application state and document coordination.
+- `menu.rs`: native menus and command routing.
+- `file.rs`: file I/O, encoding and EOL conversion.
+- `find.rs`: find/replace integration.
+- `settings.rs`: user preferences.
+- `win32.rs`: shared Win32 helpers when a concrete shared need exists.
 
 Introduce modules when a concrete responsibility exists; do not create empty placeholders.
 
@@ -90,12 +95,13 @@ Each numbered item is a separate, bounded task. Do not implement an entire phase
 
 ### Phase 1 — Core single-window editor
 
-**Status: not started. Next development phase.**
+**Status: items 1–3 completed, plus the integrated dark theme extension; next is item 4. The phase is not complete.**
 
-1. Resolve ownership/lifetime boundary between Document and native EDIT HWNDs before introducing handles into UI code.
-2. Add the Windows GUI executable entry point and create the main native Win32 window with a message loop.
-3. Add a multiline EDIT child control and resize it with the parent.
-4. Add native File/Edit/View menus and command routing.
+1. [x] Resolve ownership/lifetime boundary between Document and native EDIT HWNDs before introducing handles into UI code.
+2. [x] Add the Windows GUI executable entry point and create the main native Win32 window with a message loop.
+3. [x] Add a multiline EDIT child control and resize it with the parent.
+   - [x] Extend with the fixed integrated dark theme: `#191B20` background, `#ECEEF2` text, native Win32 `EDIT` coloring (`WM_CTLCOLOREDIT`/`WM_CTLCOLORSTATIC`), RAII GDI brush ownership, and DWM dark title bar when supported. No configurable themes or light theme yet.
+4. Add native File/Edit/View menus and command routing. **(next task)**
 5. Implement New/Open/Save/Save As for the active document.
 6. Add unsaved-change prompts, modified-state tracking, and a dynamic window title.
 7. Support opening a path at startup and file drag-and-drop.
@@ -120,7 +126,7 @@ Keep the first UI milestone bounded. It may expose one document even though the 
 ### Phase 4 — Modest customization and polish
 
 17. Add font selection through the native Choose Font dialog.
-18. Add a dark editing area and title-bar treatment. Native menus may remain light if dark-mode support adds disproportionate complexity.
+18. Add optional configurable theme selection/accent customization. The fixed integrated dark theme and DWM dark title-bar request are implemented in Phase 1; native menus may remain light if dark-mode support adds disproportionate complexity.
 19. Persist settings and window geometry under %APPDATA%\JustNotes\.
 20. Add an application icon, manifest, and Per-Monitor V2 DPI awareness.
 21. Add rounded window corners where supported, with graceful fallback.
@@ -158,6 +164,42 @@ Prioritize deterministic tests for document-state transitions, path/title deriva
 - Open multiple files and switch tabs.
 - Drag and drop a file.
 - Resize, minimize, restore, and close the window.
+
+### Phase 1 window smoke checks (17 December 2026)
+
+Executed locally against `target/release/justnotes.exe` using Win32 API checks (not part of CI):
+
+- Main window is visible with class `JustNotesMainWindow` and title `JustNotes`, created as a resizable `WS_OVERLAPPEDWINDOW` window.
+- Child `EDIT` exists with `WS_CHILD`, `WS_VISIBLE`, `WS_VSCROLL`, `ES_MULTILINE`, `ES_AUTOVSCROLL`, and `ES_WANTRETURN`.
+- `EDIT` fills the client area initially and after resizing the main window.
+- `EDIT` accepts and returns Unicode text (accented characters and emoji) via `WM_SETTEXT`/`WM_GETTEXT`, and accepts character input via `WM_CHAR`.
+- Posting `WM_CLOSE` terminates the process with exit code 0.
+- The release executable uses the Windows GUI PE subsystem.
+
+### Phase 1 dark theme checks (17 December 2026)
+
+Executed locally against `target/release/justnotes.exe` with Win32 API checks and screen captures (not part of CI; one Windows 11 development environment):
+
+- Captured EDIT background is `#191B20`; rendered text pixels are `#ECEEF2`; no large white background region was present in the captured window.
+- Text selection uses the native system highlight colors (observed `#0078D4` highlight with `#FFFFFF` selected text) and remains legible.
+- The native caret is owned by the `EDIT` control and visibly rendered over the dark background.
+- `DwmGetWindowAttribute` reported `DWMWA_USE_IMMERSIVE_DARK_MODE` as active; the native dark title bar and native caption buttons appeared in the capture.
+- `WM_SIZE` resizing, minimize/maximize/restore, and Unicode text continued to work; the EDIT control still filled the client area.
+- `GetGuiResources` reported the same GDI object count before and after repeated resize/repaint cycles.
+- `WM_CLOSE` exited with code 0; release PE subsystem remained Windows GUI (2).
+
+Pending manual/version verification (not yet performed):
+
+- Physical keyboard typing, selection/clipboard shortcuts, mouse caret placement, and visual inspection on a real display.
+- Windows 10 (including the attribute-19 title-bar fallback) and clean-machine Windows 10/11 x64 checks; dark title-bar support is version-dependent and not guaranteed.
+- Subjective visual review of native light scrollbars on configurations where they remain system-themed, and of selection contrast under other Windows accent/theme settings.
+
+Pending manual verification from the earlier Win32 surface (not yet performed):
+
+- Physical keyboard typing, Enter/line breaks, selection, clipboard shortcuts, and mouse caret placement.
+- Visual inspection of window frame, scrollbars, caret, and startup focus.
+- Minimize, maximize, restore, Alt+F4, and repeated launch/close cycles.
+- Clean-machine Windows 10 and Windows 11 x64 compatibility checks.
 
 ### Performance evaluation
 

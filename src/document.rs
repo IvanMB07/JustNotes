@@ -29,8 +29,6 @@ pub struct Document {
     encoding: Encoding,
     /// End-of-line format
     eol_format: EolFormat,
-    /// Future EDIT control handle (placeholder for now)
-    edit_handle: Option<isize>,
 }
 
 impl Document {
@@ -41,7 +39,6 @@ impl Document {
             modified: false,
             encoding: Encoding::Utf8,
             eol_format: EolFormat::Crlf,
-            edit_handle: None,
         }
     }
 
@@ -52,7 +49,6 @@ impl Document {
             modified: false,
             encoding: Encoding::Utf8,
             eol_format: EolFormat::Crlf,
-            edit_handle: None,
         }
     }
 
@@ -101,21 +97,6 @@ impl Document {
         self.eol_format = eol_format;
     }
 
-    /// Get the EDIT control handle
-    pub fn edit_handle(&self) -> Option<isize> {
-        self.edit_handle
-    }
-
-    /// Set the EDIT control handle
-    pub fn set_edit_handle(&mut self, handle: isize) {
-        self.edit_handle = Some(handle);
-    }
-
-    /// Clear the EDIT control handle
-    pub fn clear_edit_handle(&mut self) {
-        self.edit_handle = None;
-    }
-
     /// Get a display title for the document
     pub fn title(&self) -> String {
         match &self.path {
@@ -146,7 +127,6 @@ mod tests {
         assert!(!doc.is_modified());
         assert_eq!(doc.encoding(), Encoding::Utf8);
         assert_eq!(doc.eol_format(), EolFormat::Crlf);
-        assert_eq!(doc.edit_handle(), None);
         assert_eq!(doc.title(), "Untitled");
     }
 
@@ -205,16 +185,6 @@ mod tests {
         assert_eq!(doc.eol_format(), EolFormat::Lf);
         doc.set_eol_format(EolFormat::Cr);
         assert_eq!(doc.eol_format(), EolFormat::Cr);
-    }
-
-    #[test]
-    fn document_edit_handle_can_be_set_and_cleared() {
-        let mut doc = Document::new();
-        assert_eq!(doc.edit_handle(), None);
-        doc.set_edit_handle(0x1234);
-        assert_eq!(doc.edit_handle(), Some(0x1234));
-        doc.clear_edit_handle();
-        assert_eq!(doc.edit_handle(), None);
     }
 
     #[test]
