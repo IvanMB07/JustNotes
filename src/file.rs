@@ -168,134 +168,71 @@ impl Drop for TempFileGuard {
     }
 }
 
-/// Internal trait for file operations to allow deterministic error injection in tests.
-#[allow(dead_code)]
-trait FileOps {
+/// Trait for atomic write operations.
+/// Allows explicit closure of the file handle before atomic replacement.
+trait AtomicWriter {
     fn write_all(&mut self, buf: &[u8]) -> io::Result<()>;
     fn flush(&mut self) -> io::Result<()>;
     fn sync_all(&mut self) -> io::Result<()>;
-    fn replace_file(&self, src: &Path, dst: &Path) -> Result<(), FileError>;
+    /// Consumes the writer and returns the underlying file handle for explicit closure.
+    fn finish(self) -> fs::File;
 }
 
-/// Test implementation that owns a real file and injects failures.
-#[cfg(test)]
-struct TestFileOps {
+/// Production implementation using real fs::File.
+struct RealAtomicWriter {
     file: fs::File,
-    temp_path: PathBuf,
-    fail_write: bool,
-    fail_flush: bool,
-    fail_sync: bool,
-    fail_replace: bool,
 }
 
-#[cfg(test)]
-impl TestFileOps {
-    fn new(target: &Path) -> Result<Self, FileError> {
-        let temp_path = make_temp_path(target)?;
-        let file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp_path)
-            .map_err(|source| FileError::Write {
-                path: target.to_path_buf(),
-                source,
-            })?;
-        Ok(Self {
-            file,
-            temp_path,
-            fail_write: false,
-            fail_flush: false,
-            fail_sync: false,
-            fail_replace: false,
-        })
-    }
-
-    fn temp_path(&self) -> &Path {
-        &self.temp_path
-    }
-
-    fn set_fail_write(&mut self, fail: bool) {
-        self.fail_write = fail;
-    }
-
-    fn set_fail_flush(&mut self, fail: bool) {
-        self.fail_flush = fail;
-    }
-
-    fn set_fail_sync(&mut self, fail: bool) {
-        self.fail_sync = fail;
-    }
-
-    fn set_fail_replace(&mut self, fail: bool) {
-        self.fail_replace = fail;
-    }
-}
-
-#[cfg(test)]
-impl FileOps for TestFileOps {
+impl AtomicWriter for RealAtomicWriter {
     fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
-        if self.fail_write {
-            return Err(io::Error::other("injected write failure"));
-        }
         self.file.write_all(buf)
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        if self.fail_flush {
-            return Err(io::Error::other("injected flush failure"));
-        }
         self.file.flush()
     }
 
     fn sync_all(&mut self) -> io::Result<()> {
-        if self.fail_sync {
-            return Err(io::Error::other("injected sync failure"));
-        }
         self.file.sync_all()
     }
 
-    fn replace_file(&self, src: &Path, dst: &Path) -> Result<(), FileError> {
-        if self.fail_replace {
-            return Err(FileError::Replace {
-                path: dst.to_path_buf(),
-                source: io::Error::other("injected replace failure"),
-            });
-        }
-        replace_file(src, dst)
+    fn finish(self) -> fs::File {
+        self.file
     }
 }
 
-/// Generic atomic write implementation parameterized by file operations.
-#[allow(dead_code)]
-fn write_atomic_with_ops<O: FileOps>(
+/// Unified atomic write implementation.
+/// Uses the AtomicWriter trait for write/flush/sync, and takes a replace function
+/// to allow test injection while ensuring the file handle is closed before replace.
+fn write_atomic_impl<W: AtomicWriter>(
     target: &Path,
     bytes: &[u8],
-    ops: &mut O,
+    mut writer: W,
     temp_guard: TempFileGuard,
+    replace: impl FnOnce(&Path, &Path) -> Result<(), FileError>,
 ) -> Result<(), FileError> {
     // Write all bytes.
-    ops.write_all(bytes).map_err(|source| FileError::Write {
+    writer.write_all(bytes).map_err(|source| FileError::Write {
         path: target.to_path_buf(),
         source,
     })?;
 
     // Flush and sync to durable storage.
-    ops.flush().map_err(|source| FileError::Sync {
+    writer.flush().map_err(|source| FileError::Sync {
         path: target.to_path_buf(),
         source,
     })?;
-    ops.sync_all().map_err(|source| FileError::Sync {
+    writer.sync_all().map_err(|source| FileError::Sync {
         path: target.to_path_buf(),
         source,
     })?;
 
-    // Drop the file handle before replacing (owned by ops, drop happens when ops is dropped)
-    // We can't easily drop the file here since it's inside ops.
-    // The file will be dropped when ops goes out of scope after this function returns.
-    // But we need it dropped before replace_file. Let's handle this differently.
+    // Explicitly close the file handle before replacing.
+    let _file = writer.finish();
+    drop(_file);
 
     // Replace target atomically where possible.
-    ops.replace_file(temp_guard.path(), target)?;
+    replace(temp_guard.path(), target)?;
 
     // Success: prevent guard from cleaning up the now-moved file.
     temp_guard.forget();
@@ -328,7 +265,7 @@ fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), FileError> {
     let temp_path = make_temp_path(target)?;
 
     // Create the temp file with create_new to avoid collisions.
-    let mut file = fs::OpenOptions::new()
+    let file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&temp_path)
@@ -340,32 +277,8 @@ fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), FileError> {
     // RAII guard for the temp file — will clean up on early return.
     let temp_guard = TempFileGuard::new(temp_path);
 
-    // Write all bytes.
-    file.write_all(bytes).map_err(|source| FileError::Write {
-        path: target.to_path_buf(),
-        source,
-    })?;
-
-    // Flush and sync to durable storage.
-    file.flush().map_err(|source| FileError::Sync {
-        path: target.to_path_buf(),
-        source,
-    })?;
-    file.sync_all().map_err(|source| FileError::Sync {
-        path: target.to_path_buf(),
-        source,
-    })?;
-
-    // Drop the file handle before replacing.
-    drop(file);
-
-    // Replace target atomically where possible.
-    replace_file(temp_guard.path(), target)?;
-
-    // Success: prevent guard from cleaning up the now-moved file.
-    temp_guard.forget();
-
-    Ok(())
+    let writer = RealAtomicWriter { file };
+    write_atomic_impl(target, bytes, writer, temp_guard, replace_file)
 }
 
 #[cfg(windows)]
@@ -441,6 +354,85 @@ mod tests {
 
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
+    /// Test implementation that injects failures at specific operations.
+    struct TestAtomicWriter {
+        file: fs::File,
+        temp_path: PathBuf,
+        fail_write: bool,
+        fail_flush: bool,
+        fail_sync: bool,
+        fail_replace: bool,
+    }
+
+    impl TestAtomicWriter {
+        fn new(target: &Path) -> Result<Self, FileError> {
+            let temp_path = make_temp_path(target)?;
+            let file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temp_path)
+                .map_err(|source| FileError::Write {
+                    path: target.to_path_buf(),
+                    source,
+                })?;
+            Ok(Self {
+                file,
+                temp_path,
+                fail_write: false,
+                fail_flush: false,
+                fail_sync: false,
+                fail_replace: false,
+            })
+        }
+
+        fn temp_path(&self) -> &Path {
+            &self.temp_path
+        }
+
+        fn set_fail_write(&mut self, fail: bool) {
+            self.fail_write = fail;
+        }
+
+        fn set_fail_flush(&mut self, fail: bool) {
+            self.fail_flush = fail;
+        }
+
+        fn set_fail_sync(&mut self, fail: bool) {
+            self.fail_sync = fail;
+        }
+
+        fn set_fail_replace(&mut self, fail: bool) {
+            self.fail_replace = fail;
+        }
+    }
+
+    impl AtomicWriter for TestAtomicWriter {
+        fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
+            if self.fail_write {
+                return Err(io::Error::other("injected write failure"));
+            }
+            self.file.write_all(buf)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            if self.fail_flush {
+                return Err(io::Error::other("injected flush failure"));
+            }
+            self.file.flush()
+        }
+
+        fn sync_all(&mut self) -> io::Result<()> {
+            if self.fail_sync {
+                return Err(io::Error::other("injected sync failure"));
+            }
+            self.file.sync_all()
+        }
+
+        fn finish(self) -> fs::File {
+            self.file
+        }
+    }
+
     // --- Basic tests using production code path ---
 
     #[test]
@@ -504,9 +496,9 @@ mod tests {
         );
     }
 
-    // --- Error injection tests using REAL production code path ---
+    // --- Error injection tests using the SAME unified implementation ---
 
-    /// Helper to run write_atomic with injected failures.
+    /// Helper to run write_atomic_impl with injected failures.
     fn write_atomic_with_injection(
         target: &Path,
         bytes: &[u8],
@@ -515,15 +507,25 @@ mod tests {
         fail_sync: bool,
         fail_replace: bool,
     ) -> Result<(), FileError> {
-        let mut ops = TestFileOps::new(target)?;
-        let temp_guard = TempFileGuard::new(ops.temp_path().to_path_buf());
+        let mut writer = TestAtomicWriter::new(target)?;
+        let temp_guard = TempFileGuard::new(writer.temp_path().to_path_buf());
+        let fail_replace_flag = fail_replace;
 
-        ops.set_fail_write(fail_write);
-        ops.set_fail_flush(fail_flush);
-        ops.set_fail_sync(fail_sync);
-        ops.set_fail_replace(fail_replace);
+        writer.set_fail_write(fail_write);
+        writer.set_fail_flush(fail_flush);
+        writer.set_fail_sync(fail_sync);
+        writer.set_fail_replace(fail_replace);
 
-        write_atomic_with_ops(target, bytes, &mut ops, temp_guard)
+        write_atomic_impl(target, bytes, writer, temp_guard, move |src, dst| {
+            if fail_replace_flag {
+                Err(FileError::Replace {
+                    path: dst.to_path_buf(),
+                    source: io::Error::other("injected replace failure"),
+                })
+            } else {
+                replace_file(src, dst)
+            }
+        })
     }
 
     #[test]
