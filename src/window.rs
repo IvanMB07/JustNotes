@@ -3,14 +3,17 @@
 use std::ffi::c_void;
 use std::mem::size_of;
 
-use windows::core::{w, PCWSTR};
+use windows::core::{w, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
     GetLastError, SetLastError, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WIN32_ERROR, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{HBRUSH, HDC};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::{
-    EM_EMPTYUNDOBUFFER, EM_GETMODIFY, EM_GETSEL, EM_REPLACESEL, EM_SETMODIFY, EM_SETSEL,
+    InitCommonControlsEx, EM_EMPTYUNDOBUFFER, EM_GETMODIFY, EM_GETSEL, EM_REPLACESEL, EM_SETMODIFY,
+    EM_SETSEL, ICC_TAB_CLASSES, INITCOMMONCONTROLSEX, NMHDR, TAB_CONTROL_ITEM_STATE, TCIF_TEXT,
+    TCITEMHEADERA_MASK, TCITEMW, TCM_DELETEITEM, TCM_GETCURSEL, TCM_INSERTITEMW, TCM_SETCURSEL,
+    TCN_SELCHANGE, TCS_FOCUSNEVER, TCS_TABS,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -20,10 +23,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetWindowTextW, ShowWindow, TranslateAcceleratorW, TranslateMessage, UnregisterClassW,
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT,
     ES_MULTILINE, ES_WANTRETURN, GCLP_HBRBACKGROUND, GWLP_USERDATA, HICON, HMENU, IDC_ARROW, MSG,
-    SW_SHOWNORMAL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT,
-    WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_GETTEXT, WM_GETTEXTLENGTH, WM_NCDESTROY, WM_PASTE,
-    WM_SETFOCUS, WM_SETTEXT, WM_SIZE, WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL,
-    WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
+    SW_HIDE, SW_SHOWNORMAL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY,
+    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_GETTEXT, WM_GETTEXTLENGTH,
+    WM_NCDESTROY, WM_NOTIFY, WM_PASTE, WM_SETFOCUS, WM_SETTEXT, WM_SIZE, WM_UNDO, WNDCLASSEXW,
+    WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
 };
 
 use crate::app::{confirm_modified_document, AppState};
@@ -31,6 +34,7 @@ use crate::dialogs;
 use crate::document::Document;
 use crate::file::{read_text_file, write_text_file};
 use crate::menu::{self, Accelerators, Command};
+use crate::tabs::TabsState;
 use crate::theme;
 use crate::win32::to_wide_null;
 
@@ -39,6 +43,8 @@ const WINDOW_TITLE: PCWSTR = w!("JustNotes");
 const WINDOW_WIDTH: i32 = 800;
 const WINDOW_HEIGHT: i32 = 600;
 const EDIT_CONTROL_ID: usize = 100;
+const TAB_CONTROL_ID: usize = 101;
+const TAB_HEIGHT: i32 = 28;
 
 const EDIT_STYLE: u32 = WS_CHILD.0
     | WS_VISIBLE.0
@@ -52,7 +58,7 @@ const EDIT_STYLE: u32 = WS_CHILD.0
 
 struct WindowState {
     app: AppState,
-    edit_hwnd: HWND,
+    tabs: TabsState,
     suppress_change: bool,
 }
 
@@ -213,6 +219,17 @@ fn create_main_window(hinstance: HINSTANCE) -> Result<HWND, String> {
 }
 
 fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
+    // SAFETY: `icc` is a live initialized struct; InitCommonControlsEx configures process-wide
+    // common controls and is safe to call before creating the tab control.
+    let icc = INITCOMMONCONTROLSEX {
+        dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
+        dwICC: ICC_TAB_CLASSES,
+    };
+    if !unsafe { InitCommonControlsEx(&icc) }.as_bool() {
+        return Err("failed to initialize the tab common control".to_string());
+    }
+
+    let tab_hwnd = create_tab_control(hwnd, hinstance)?;
     let edit_hwnd = create_edit_control(hwnd, hinstance)?;
     let menu_bar = menu::create_menu_bar()?;
     // SAFETY: `hwnd` is the live main window and `menu_bar` is a valid owned menu handle.
@@ -224,19 +241,25 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
     }
 
     let mut app = AppState::new();
-    app.new_document();
+    let doc_id = app.new_document();
+    let mut tabs = TabsState::new();
+    tabs.set_tab_hwnd(tab_hwnd)
+        .map_err(|error| format!("failed to register tab control: {error}"))?;
+    tabs.add_tab(doc_id, edit_hwnd)
+        .map_err(|error| format!("failed to register initial EDIT control: {error}"))?;
     set_window_state(
         hwnd,
         Box::new(WindowState {
             app,
-            edit_hwnd,
+            tabs,
             suppress_change: false,
         }),
     )?;
 
+    insert_tab_item(hwnd, 0, "Untitled")?;
     load_edit_text(hwnd, "")?;
     apply_window_title(hwnd)?;
-    resize_edit_to_client(hwnd, edit_hwnd)?;
+    resize_controls_to_client(hwnd)?;
 
     // The dark title bar is best effort: unsupported Windows versions keep the native title bar.
     let _ = theme::apply_dark_title_bar(hwnd);
@@ -245,6 +268,30 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
     // state, not success/failure, so the result is intentionally not treated as an error.
     let _ = unsafe { ShowWindow(hwnd, SW_SHOWNORMAL) };
     Ok(())
+}
+
+fn create_tab_control(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String> {
+    const TAB_STYLE: u32 = WS_CHILD.0 | WS_VISIBLE.0 | TCS_TABS | TCS_FOCUSNEVER;
+    // SAFETY: `parent` is the live main window; "SysTabControl32" and empty title are valid
+    // Win32 class/title strings; the module instance is valid; TAB_CONTROL_ID identifies the
+    // control and no creation data is needed.
+    unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("SysTabControl32"),
+            w!(""),
+            WINDOW_STYLE(TAB_STYLE),
+            0,
+            0,
+            0,
+            TAB_HEIGHT,
+            parent,
+            HMENU(std::ptr::without_provenance_mut(TAB_CONTROL_ID)),
+            hinstance,
+            None,
+        )
+    }
+    .map_err(|error| format!("failed to create native tab control: {error}"))
 }
 
 fn create_edit_control(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String> {
@@ -308,10 +355,16 @@ fn with_state<R>(hwnd: HWND, action: impl FnOnce(&mut WindowState) -> R) -> Opti
 }
 
 fn edit_handle(hwnd: HWND) -> Option<HWND> {
-    with_state(hwnd, |state| state.edit_hwnd)
+    with_state(hwnd, |state| {
+        state
+            .app
+            .active_id()
+            .and_then(|doc_id| state.tabs.get_edit_hwnd(doc_id))
+    })
+    .flatten()
 }
 
-fn resize_edit_to_client(hwnd: HWND, edit_hwnd: HWND) -> Result<(), String> {
+fn resize_controls_to_client(hwnd: HWND) -> Result<(), String> {
     let mut client_rect = RECT::default();
     // SAFETY: `hwnd` is a live window and `client_rect` is a valid writable RECT.
     unsafe { GetClientRect(hwnd, &mut client_rect) }
@@ -320,10 +373,118 @@ fn resize_edit_to_client(hwnd: HWND, edit_hwnd: HWND) -> Result<(), String> {
     let width = client_rect.right - client_rect.left;
     let height = client_rect.bottom - client_rect.top;
 
-    // SAFETY: `edit_hwnd` is the live child control of `hwnd`; dimensions come from a
-    // successful GetClientRect and place the control over the full client area.
-    unsafe { MoveWindow(edit_hwnd, 0, 0, width, height, true) }
-        .map_err(|error| format!("failed to resize EDIT control: {error}"))
+    let (tab_hwnd, edit_hwnds) = with_state(hwnd, |state| {
+        (
+            state.tabs.tab_hwnd(),
+            state
+                .app
+                .documents()
+                .iter()
+                .filter_map(|document| document.id().and_then(|id| state.tabs.get_edit_hwnd(id)))
+                .collect::<Vec<_>>(),
+        )
+    })
+    .unwrap_or((None, Vec::new()));
+
+    if let Some(tab_hwnd) = tab_hwnd {
+        // SAFETY: `tab_hwnd` is a live child control of `hwnd`; dimensions come from the
+        // successful client rectangle and place the tab bar across the top.
+        unsafe { MoveWindow(tab_hwnd, 0, 0, width, TAB_HEIGHT, true) }
+            .map_err(|error| format!("failed to resize tab control: {error}"))?;
+    }
+    for edit_hwnd in edit_hwnds {
+        // SAFETY: each edit HWND is a live child registered to this window; the remaining
+        // client height is nonnegative for a valid window and MoveWindow is synchronous.
+        let edit_height = (height - TAB_HEIGHT).max(0);
+        unsafe { MoveWindow(edit_hwnd, 0, TAB_HEIGHT, width, edit_height, true) }
+            .map_err(|error| format!("failed to resize EDIT control: {error}"))?;
+    }
+    Ok(())
+}
+
+fn tab_label(document: &crate::document::Document) -> String {
+    format!(
+        "{}{}",
+        if document.is_modified() { "*" } else { "" },
+        document.title()
+    )
+}
+
+fn insert_tab_item(hwnd: HWND, index: i32, label: &str) -> Result<(), String> {
+    let tab_hwnd = with_state(hwnd, |state| state.tabs.tab_hwnd())
+        .flatten()
+        .ok_or_else(|| "tab control is not initialized".to_string())?;
+    let mut wide = to_wide_null(label);
+    let mut item = TCITEMW {
+        mask: TCITEMHEADERA_MASK(TCIF_TEXT.0),
+        dwState: TAB_CONTROL_ITEM_STATE(0),
+        dwStateMask: TAB_CONTROL_ITEM_STATE(0),
+        pszText: PWSTR(wide.as_mut_ptr()),
+        cchTextMax: -1,
+        iImage: -1,
+        lParam: LPARAM(0),
+    };
+    // SAFETY: `tab_hwnd` is live, `item` and `wide` remain alive for the synchronous call,
+    // and TCM_INSERTITEMW copies the tab text.
+    let result = unsafe {
+        SendMessageW(
+            tab_hwnd,
+            TCM_INSERTITEMW,
+            WPARAM(index as usize),
+            LPARAM(&mut item as *mut TCITEMW as isize),
+        )
+    };
+    if result.0 < 0 {
+        return Err("failed to insert native tab item".to_string());
+    }
+    Ok(())
+}
+
+fn update_tab_item(hwnd: HWND, index: usize, label: &str) -> Result<(), String> {
+    let tab_hwnd = with_state(hwnd, |state| state.tabs.tab_hwnd())
+        .flatten()
+        .ok_or_else(|| "tab control is not initialized".to_string())?;
+    let mut wide = to_wide_null(label);
+    let mut item = TCITEMW {
+        mask: TCITEMHEADERA_MASK(TCIF_TEXT.0),
+        dwState: TAB_CONTROL_ITEM_STATE(0),
+        dwStateMask: TAB_CONTROL_ITEM_STATE(0),
+        pszText: PWSTR(wide.as_mut_ptr()),
+        cchTextMax: -1,
+        iImage: -1,
+        lParam: LPARAM(0),
+    };
+    // SAFETY: `tab_hwnd` is live and both item/wide buffers remain live for this call.
+    let result = unsafe {
+        SendMessageW(
+            tab_hwnd,
+            windows::Win32::UI::Controls::TCM_SETITEMW,
+            WPARAM(index),
+            LPARAM(&mut item as *mut TCITEMW as isize),
+        )
+    };
+    if result.0 == 0 {
+        return Err("failed to update native tab item".to_string());
+    }
+    Ok(())
+}
+
+fn refresh_tab_items(hwnd: HWND) {
+    let labels = with_state(hwnd, |state| {
+        state
+            .app
+            .documents()
+            .iter()
+            .map(tab_label)
+            .collect::<Vec<_>>()
+    })
+    .unwrap_or_default();
+    for (index, label) in labels.iter().enumerate() {
+        if let Err(error) = update_tab_item(hwnd, index, label) {
+            dialogs::show_error(hwnd, &error);
+            break;
+        }
+    }
 }
 
 fn run_message_loop(hwnd: HWND, accelerators: &Accelerators) -> Result<(), String> {
@@ -446,8 +607,14 @@ fn load_edit_text(hwnd: HWND, text: &str) -> Result<(), String> {
 }
 
 fn handle_edit_change(hwnd: HWND) {
-    let Some((edit, suppress)) = with_state(hwnd, |state| (state.edit_hwnd, state.suppress_change))
-    else {
+    let Some((edit, suppress)) = with_state(hwnd, |state| {
+        let edit = state
+            .app
+            .active_id()
+            .and_then(|id| state.tabs.get_edit_hwnd(id));
+        edit.map(|edit| (edit, state.suppress_change))
+    })
+    .flatten() else {
         return;
     };
     if suppress {
@@ -465,31 +632,9 @@ fn handle_edit_change(hwnd: HWND) {
     })
     .unwrap_or(false);
     if changed {
+        refresh_tab_items(hwnd);
         refresh_title(hwnd);
     }
-}
-
-fn active_document_modified_and_title(hwnd: HWND) -> Option<(bool, String)> {
-    with_state(hwnd, |state| {
-        state
-            .app
-            .active_document()
-            .map(|document| (document.is_modified(), document.title()))
-    })
-    .flatten()
-}
-
-/// Confirm whether the active document may be discarded or replaced. If the user chooses Save,
-/// continuing requires the save to succeed.
-fn confirm_can_replace_active(hwnd: HWND) -> bool {
-    let Some((modified, title)) = active_document_modified_and_title(hwnd) else {
-        return true;
-    };
-    confirm_modified_document(
-        modified,
-        || dialogs::ask_save_changes(hwnd, &title),
-        || save_active_document(hwnd, false),
-    )
 }
 
 fn choose_file_path(hwnd: HWND, save: bool) -> Option<std::path::PathBuf> {
@@ -509,15 +654,26 @@ fn choose_file_path(hwnd: HWND, save: bool) -> Option<std::path::PathBuf> {
 }
 
 fn save_active_document(hwnd: HWND, save_as: bool) -> bool {
+    let Some(doc_id) = with_state(hwnd, |state| state.app.active_id()).flatten() else {
+        dialogs::show_error(hwnd, "There is no active document to save.");
+        return false;
+    };
+    save_document(hwnd, doc_id, save_as)
+}
+
+fn save_document(hwnd: HWND, doc_id: crate::document::DocumentId, save_as: bool) -> bool {
     let info = with_state(hwnd, |state| {
-        state
-            .app
-            .active_document()
-            .map(|document| (document.path().cloned(), document.encoding()))
+        state.app.document(doc_id).map(|document| {
+            (
+                document.path().cloned(),
+                document.encoding(),
+                state.tabs.get_edit_hwnd(doc_id),
+            )
+        })
     })
     .flatten();
-    let Some((existing_path, encoding)) = info else {
-        dialogs::show_error(hwnd, "There is no active document to save.");
+    let Some((existing_path, encoding, Some(edit))) = info else {
+        dialogs::show_error(hwnd, "The document or its editor could not be found.");
         return false;
     };
 
@@ -529,10 +685,6 @@ fn save_active_document(hwnd: HWND, save_as: bool) -> bool {
         },
     };
 
-    let Some(edit) = edit_handle(hwnd) else {
-        dialogs::show_error(hwnd, "The editor is not initialized.");
-        return false;
-    };
     let text = match edit_text(edit) {
         Ok(text) => text,
         Err(error) => {
@@ -546,7 +698,7 @@ fn save_active_document(hwnd: HWND, save_as: bool) -> bool {
     }
 
     let updated = with_state(hwnd, |state| {
-        let Some(document) = state.app.active_document_mut() else {
+        let Some(document) = state.app.document_mut(doc_id) else {
             return false;
         };
         document.set_content(text);
@@ -566,33 +718,134 @@ fn save_active_document(hwnd: HWND, save_as: bool) -> bool {
     // SAFETY: `edit` is the live EDIT control; EM_SETMODIFY takes no pointers. The document is
     // already marked unmodified; clearing the native flag keeps subsequent edits tracked.
     let _ = unsafe { SendMessageW(edit, EM_SETMODIFY, WPARAM(0), LPARAM(0)) };
+    refresh_tab_items(hwnd);
+    refresh_title(hwnd);
+    true
+}
+
+fn activate_document(hwnd: HWND, doc_id: crate::document::DocumentId) {
+    let (old_edit, new_edit) = with_state(hwnd, |state| {
+        let old_edit = state
+            .app
+            .active_id()
+            .and_then(|old_id| state.tabs.get_edit_hwnd(old_id));
+        let new_edit = state.tabs.get_edit_hwnd(doc_id);
+        (old_edit, new_edit)
+    })
+    .unwrap_or((None, None));
+
+    if let Some(old_edit) = old_edit {
+        // SAFETY: the HWND is a live registered child EDIT control.
+        let _ = unsafe { ShowWindow(old_edit, SW_HIDE) };
+    }
+    let _ = with_state(hwnd, |state| state.app.set_active(doc_id));
+    if let Some(new_edit) = new_edit {
+        // SAFETY: the HWND is a live registered child EDIT control.
+        let _ = unsafe { ShowWindow(new_edit, SW_SHOWNORMAL) };
+        // SAFETY: SetFocus is safe for a live child control on the UI thread.
+        let _ = unsafe { SetFocus(new_edit) };
+    }
+    let index = with_state(hwnd, |state| {
+        state
+            .app
+            .documents()
+            .iter()
+            .position(|document| document.id() == Some(doc_id))
+    })
+    .flatten();
+    if let (Some(index), Some(tab_hwnd)) = (
+        index,
+        with_state(hwnd, |state| state.tabs.tab_hwnd()).flatten(),
+    ) {
+        // SAFETY: both handles are live and TCM_SETCURSEL is synchronous.
+        let _ = unsafe { SendMessageW(tab_hwnd, TCM_SETCURSEL, WPARAM(index), LPARAM(0)) };
+    }
+    refresh_title(hwnd);
+}
+
+fn add_document_tab(hwnd: HWND, hinstance: HINSTANCE, document: Document) -> bool {
+    let edit = match create_edit_control(hwnd, hinstance) {
+        Ok(edit) => edit,
+        Err(error) => {
+            dialogs::show_error(hwnd, &error);
+            return false;
+        }
+    };
+    let doc_id = match with_state(hwnd, |state| state.app.try_add_document(document)).flatten() {
+        Some(doc_id) => doc_id,
+        None => {
+            let _ = unsafe { DestroyWindow(edit) };
+            dialogs::show_error(hwnd, "The document ID space is exhausted.");
+            return false;
+        }
+    };
+    let add_result = with_state(hwnd, |state| state.tabs.add_tab(doc_id, edit))
+        .unwrap_or(Err(crate::tabs::TabsError::DuplicateHandle));
+    if let Err(error) = add_result {
+        let _ = unsafe { DestroyWindow(edit) };
+        let _ = with_state(hwnd, |state| state.app.close_by_id(doc_id));
+        dialogs::show_error(
+            hwnd,
+            &format!("failed to register the new EDIT control: {error}"),
+        );
+        return false;
+    }
+    let index = with_state(hwnd, |state| {
+        state
+            .app
+            .documents()
+            .iter()
+            .position(|document| document.id() == Some(doc_id))
+    })
+    .flatten();
+    let Some(index) = index else {
+        let _ = unsafe { DestroyWindow(edit) };
+        let _ = with_state(hwnd, |state| state.tabs.remove_tab(doc_id));
+        let _ = with_state(hwnd, |state| state.app.close_by_id(doc_id));
+        return false;
+    };
+    let label = with_state(hwnd, |state| state.app.document(doc_id).map(tab_label)).flatten();
+    if let Some(label) = label {
+        if let Err(error) = insert_tab_item(hwnd, index as i32, &label) {
+            let _ = with_state(hwnd, |state| state.tabs.remove_tab(doc_id));
+            let _ = with_state(hwnd, |state| state.app.close_by_id(doc_id));
+            let _ = unsafe { DestroyWindow(edit) };
+            dialogs::show_error(hwnd, &error);
+            return false;
+        }
+    }
+    activate_document(hwnd, doc_id);
+    let text = with_state(hwnd, |state| {
+        state
+            .app
+            .document(doc_id)
+            .map(|document| document.content().to_string())
+    })
+    .flatten();
+    if let Some(text) = text {
+        if let Err(error) = load_edit_text(hwnd, &text) {
+            dialogs::show_error(hwnd, &error);
+            return false;
+        }
+    }
+    if let Err(error) = resize_controls_to_client(hwnd) {
+        dialogs::show_error(hwnd, &error);
+        return false;
+    }
+    let _ = unsafe { SetFocus(edit) };
     refresh_title(hwnd);
     true
 }
 
 fn new_document(hwnd: HWND) {
-    if !confirm_can_replace_active(hwnd) {
-        return;
-    }
-    if let Err(error) = load_edit_text(hwnd, "") {
-        dialogs::show_error(hwnd, &error);
-        return;
-    }
-    if with_state(hwnd, |state| {
-        state.app.replace_active_document(Document::new());
-    })
-    .is_none()
-    {
-        dialogs::show_error(hwnd, "The active document could not be created.");
-        return;
-    }
-    refresh_title(hwnd);
+    // SAFETY: hInstance is available in the window procedure through GetModuleHandleW.
+    let hinstance = unsafe { GetModuleHandleW(None) }
+        .map(|instance| HINSTANCE(instance.0))
+        .unwrap_or_else(|_| HINSTANCE::default());
+    let _ = add_document_tab(hwnd, hinstance, Document::new());
 }
 
 fn open_document(hwnd: HWND) {
-    if !confirm_can_replace_active(hwnd) {
-        return;
-    }
     let Some(path) = choose_file_path(hwnd, false) else {
         return;
     };
@@ -603,20 +856,11 @@ fn open_document(hwnd: HWND) {
             return;
         }
     };
-    if let Err(error) = load_edit_text(hwnd, &loaded.content) {
-        dialogs::show_error(hwnd, &error);
-        return;
-    }
     let document = Document::from_loaded(path, loaded.content, loaded.encoding);
-    if with_state(hwnd, |state| {
-        state.app.replace_active_document(document);
-    })
-    .is_none()
-    {
-        dialogs::show_error(hwnd, "The opened document could not be activated.");
-        return;
-    }
-    refresh_title(hwnd);
+    let hinstance = unsafe { GetModuleHandleW(None) }
+        .map(|instance| HINSTANCE(instance.0))
+        .unwrap_or_else(|_| HINSTANCE::default());
+    let _ = add_document_tab(hwnd, hinstance, document);
 }
 
 fn send_to_edit(hwnd: HWND, message: u32) {
@@ -685,6 +929,100 @@ fn delete_word(hwnd: HWND, direction: WordDeleteDirection) {
     }
 }
 
+fn close_document_by_id(hwnd: HWND, doc_id: crate::document::DocumentId) {
+    let (modified, title) = with_state(hwnd, |state| {
+        state
+            .app
+            .document(doc_id)
+            .map(|document| (document.is_modified(), document.title()))
+    })
+    .flatten()
+    .unwrap_or((false, "Untitled".to_string()));
+    if !confirm_modified_document(
+        modified,
+        || dialogs::ask_save_changes(hwnd, &title),
+        || save_document(hwnd, doc_id, false),
+    ) {
+        return;
+    }
+    let index = with_state(hwnd, |state| {
+        state
+            .app
+            .documents()
+            .iter()
+            .position(|document| document.id() == Some(doc_id))
+    })
+    .flatten();
+    let Some(index) = index else {
+        return;
+    };
+    let was_active =
+        with_state(hwnd, |state| state.app.active_id() == Some(doc_id)).unwrap_or(false);
+    let edit = match with_state(hwnd, |state| state.tabs.remove_tab(doc_id)) {
+        Some(Ok(edit)) => Some(edit),
+        _ => None,
+    };
+    if let Some(tab_hwnd) = with_state(hwnd, |state| state.tabs.tab_hwnd()).flatten() {
+        // SAFETY: live tab control and index derived from AppState tab order.
+        let _ = unsafe { SendMessageW(tab_hwnd, TCM_DELETEITEM, WPARAM(index), LPARAM(0)) };
+    }
+    if let Some(edit) = edit {
+        // SAFETY: edit is the live control returned immediately before the association was removed.
+        if let Err(error) = unsafe { DestroyWindow(edit) } {
+            dialogs::show_error(hwnd, &format!("failed to destroy EDIT control: {error}"));
+            return;
+        }
+    }
+    let new_active = with_state(hwnd, |state| {
+        state.app.close_by_id(doc_id);
+        state.app.active_id()
+    })
+    .flatten();
+
+    if with_state(hwnd, |state| state.app.is_empty()).unwrap_or(false) {
+        let hinstance = unsafe { GetModuleHandleW(None) }
+            .ok()
+            .map(|instance| HINSTANCE(instance.0))
+            .unwrap_or_default();
+        let _ = add_document_tab(hwnd, hinstance, Document::new());
+    } else if was_active {
+        if let Some(active_id) = new_active {
+            activate_document(hwnd, active_id);
+        }
+    } else {
+        refresh_tab_items(hwnd);
+        refresh_title(hwnd);
+    }
+}
+
+fn close_active_tab(hwnd: HWND) {
+    if let Some(doc_id) = with_state(hwnd, |state| state.app.active_id()).flatten() {
+        close_document_by_id(hwnd, doc_id);
+    }
+}
+
+fn handle_tab_selection(hwnd: HWND) {
+    let Some(tab_hwnd) = with_state(hwnd, |state| state.tabs.tab_hwnd()).flatten() else {
+        return;
+    };
+    // SAFETY: tab_hwnd is live and TCM_GETCURSEL takes no pointers.
+    let result = unsafe { SendMessageW(tab_hwnd, TCM_GETCURSEL, WPARAM(0), LPARAM(0)) };
+    if result.0 < 0 {
+        return;
+    }
+    let doc_id = with_state(hwnd, |state| {
+        state
+            .app
+            .documents()
+            .get(result.0 as usize)
+            .and_then(|document| document.id())
+    })
+    .flatten();
+    if let Some(doc_id) = doc_id {
+        activate_document(hwnd, doc_id);
+    }
+}
+
 fn handle_command(hwnd: HWND, command: Command) {
     match command {
         Command::New => new_document(hwnd),
@@ -695,6 +1033,7 @@ fn handle_command(hwnd: HWND, command: Command) {
         Command::SaveAs => {
             let _ = save_active_document(hwnd, true);
         }
+        Command::CloseTab => close_active_tab(hwnd),
         Command::Exit => {
             // SAFETY: `hwnd` is the live main window; PostMessageW queues WM_CLOSE without
             // destroying the window from inside this message handler.
@@ -726,7 +1065,7 @@ enum WindowCommand {
 fn classify_command_message(wparam: WPARAM) -> WindowCommand {
     let id = wparam.0 & 0xFFFF;
     let notification = ((wparam.0 >> 16) & 0xFFFF) as u32;
-    if notification == EN_CHANGE && id == EDIT_CONTROL_ID {
+    if notification == EN_CHANGE {
         return WindowCommand::EditChanged;
     }
     // Menu commands carry notification code 0; TranslateAcceleratorW uses code 1.
@@ -781,13 +1120,9 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         WM_SIZE => {
-            if let Some(edit_hwnd) = edit_handle(hwnd) {
-                if !edit_hwnd.is_invalid() {
-                    // A resize failure inside the window procedure cannot be returned to a
-                    // caller; keep running with the EDIT control at its previous bounds.
-                    let _ = resize_edit_to_client(hwnd, edit_hwnd);
-                }
-            }
+            // A resize failure inside the window procedure cannot be returned to a caller;
+            // keep running with the controls at their previous bounds.
+            let _ = resize_controls_to_client(hwnd);
             LRESULT(0)
         }
         WM_SETFOCUS => {
@@ -799,8 +1134,42 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             LRESULT(0)
         }
         WM_COMMAND => handle_command_message(hwnd, msg, wparam, lparam),
+        WM_NOTIFY => {
+            // SAFETY: lparam points to an NMHDR supplied by the notifying control for WM_NOTIFY.
+            let notification = unsafe { &*(lparam.0 as *const NMHDR) };
+            if notification.code == TCN_SELCHANGE {
+                handle_tab_selection(hwnd);
+            }
+            LRESULT(0)
+        }
         WM_CLOSE => {
-            if confirm_can_replace_active(hwnd) {
+            let modified_ids = with_state(hwnd, |state| {
+                state
+                    .app
+                    .documents()
+                    .iter()
+                    .filter(|document| document.is_modified())
+                    .filter_map(|document| document.id())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+            let mut can_close = true;
+            for doc_id in modified_ids {
+                let title = with_state(hwnd, |state| {
+                    state.app.document(doc_id).map(|document| document.title())
+                })
+                .flatten()
+                .unwrap_or_else(|| "Untitled".to_string());
+                if !confirm_modified_document(
+                    true,
+                    || dialogs::ask_save_changes(hwnd, &title),
+                    || save_document(hwnd, doc_id, false),
+                ) {
+                    can_close = false;
+                    break;
+                }
+            }
+            if can_close {
                 // SAFETY: `hwnd` is the live main window; the default WM_CLOSE handling
                 // destroys it, which sends WM_DESTROY and posts WM_QUIT.
                 unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }

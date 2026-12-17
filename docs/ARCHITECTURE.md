@@ -4,7 +4,7 @@
 
 JustNotes is a small, single-process Win32 desktop application. Rust owns application orchestration and state; Windows provides the native windowing system, common dialogs, and text-editing control.
 
-**Implementation status:** the repository contains a Rust library with pure document/application models and a native Win32 GUI executable. The current executable provides a main window with an integrated dark theme, message loop, one themed multiline `EDIT` control connected to the active document, native File/Edit/Help menus with accelerators, native dialogs, strict UTF-8 (optional BOM) file operations, unsaved-change prompts and a dynamic title. Tabs and broader encoding/EOL support remain planned work.
+**Implementation status:** the repository contains a Rust library with pure document/application models and a native Win32 GUI executable. The current executable provides a main window with an integrated dark theme, message loop, native `SysTabControl32` tabs, one themed multiline `EDIT` control per document, native File/Edit/Help menus with accelerators, native dialogs, strict UTF-8 (optional BOM) file operations, per-document unsaved-change prompts and dynamic titles. Broader encoding/EOL support remains planned.
 
 ## Implemented components
 

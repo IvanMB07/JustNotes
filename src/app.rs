@@ -83,6 +83,20 @@ impl AppState {
             .and_then(|doc_id| self.documents.iter_mut().find(|d| d.id() == Some(doc_id)))
     }
 
+    /// Get a document by its stable identifier.
+    pub fn document(&self, doc_id: DocumentId) -> Option<&Document> {
+        self.documents
+            .iter()
+            .find(|document| document.id() == Some(doc_id))
+    }
+
+    /// Get a document mutably by its stable identifier.
+    pub fn document_mut(&mut self, doc_id: DocumentId) -> Option<&mut Document> {
+        self.documents
+            .iter_mut()
+            .find(|document| document.id() == Some(doc_id))
+    }
+
     /// Try to add an existing document and make it active, returning `None` if IDs are exhausted.
     pub fn try_add_document(&mut self, mut document: Document) -> Option<DocumentId> {
         let doc_id = DocumentId::allocate(&mut self.next_id)?;

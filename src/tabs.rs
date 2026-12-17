@@ -91,6 +91,9 @@ impl TabsState {
         if is_invalid_hwnd(edit_hwnd) {
             return Err(TabsError::InvalidHandle);
         }
+        if self.tab_hwnd == Some(edit_hwnd) {
+            return Err(TabsError::DuplicateHandle);
+        }
         if self.doc_to_edit.contains_key(&doc_id) {
             return Err(TabsError::DuplicateDocument(doc_id));
         }
@@ -295,5 +298,22 @@ mod tests {
             Err(TabsError::DuplicateHandle)
         );
         assert_eq!(state.tab_hwnd(), None);
+    }
+
+    #[test]
+    fn add_tab_rejects_handle_already_used_by_tab_control_without_changing_state() {
+        let mut state = TabsState::new();
+        let mut app = AppState::new();
+        let doc_id = app.new_document();
+        let tab_hwnd = fake_hwnd(200);
+
+        state.set_tab_hwnd(tab_hwnd).unwrap();
+        assert_eq!(
+            state.add_tab(doc_id, tab_hwnd),
+            Err(TabsError::DuplicateHandle)
+        );
+        assert_eq!(state.len(), 0);
+        assert!(!state.contains(doc_id));
+        assert_eq!(state.get_edit_hwnd(doc_id), None);
     }
 }

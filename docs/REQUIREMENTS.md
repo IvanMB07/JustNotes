@@ -10,15 +10,15 @@ JustNotes is a lightweight alternative to the classic Windows Notepad workflow: 
 
 | ID | Requirement | Planned phase | Current status |
 |---|---|---:|---|
-| FR-01 | Create a new empty document. | 1 | **Implemented** (UI smoke-tested locally): File → New / Ctrl+N resets the active document to empty, unmodified `Untitled` after unsaved-change confirmation; one visible document, no tabs |
+| FR-01 | Create a new empty document. | 1–2 | **Implemented**: File → New Tab / Ctrl+N creates an additional empty document and native tab without replacing existing documents |
 | FR-02 | Open a text file. | 1 | **Implemented** (automated file tests + local UI smoke): native Open dialog, cancel/error handling, UTF-8 with optional BOM, accented/emoji text; invalid UTF-8 and UTF-16 BOM rejected with explicit dialogs |
 | FR-03 | Save the active document. | 1 | **Implemented** (automated file tests + local UI smoke): writes strict UTF-8 (preserving UTF-8 BOM when present), clears modified state/title, reports write errors without marking saved; untitled Save opens Save As |
 | FR-04 | Save the active document under a new path. | 1 | **Implemented** (local UI smoke): File → Save As / Ctrl+Shift+S; updates path/title only after successful write |
 | FR-05 | Prompt before discarding unsaved changes. | 1 | **Implemented** (local UI smoke): Save / Don't Save / Cancel on New, Open, Exit and window close; Save continues only on success, Cancel aborts |
 | FR-06 | Display the active file name and modified state in the window title. | 1 | **Implemented** (unit + local UI smoke): `Untitled - JustNotes`, `document.txt - JustNotes`, `*document.txt - JustNotes` |
 | FR-07 | Accept a file path at startup and open files via drag-and-drop. | 1 | Not implemented |
-| FR-08 | Open multiple documents and switch between them using tabs. | 2 | Core collection and active-index model implemented; native tabs/UI not implemented |
-| FR-09 | Close tabs with per-document unsaved-change handling. | 2 | Reusable unsaved-change confirmation policy implemented; tabs not implemented |
+| FR-08 | Open multiple documents and switch between them using tabs. | 2 | **Implemented**: native `SysTabControl32` plus one independently owned `EDIT` control per `DocumentId`; automated model tests pass, native desktop behavior pending manual verification |
+| FR-09 | Close tabs with per-document unsaved-change handling. | 2 | **Implemented**: Close Tab/Ctrl+W and application-close handling use Save / Don't Save / Cancel; automated policy tests pass, native dialog behavior pending manual verification |
 | FR-10 | Detect and preserve supported text encodings. | 3 | **Partially implemented**: UTF-8 and optional UTF-8 BOM read/write round-trip with strict validation; UTF-16 BOMs detected and rejected with an explicit unsupported-encoding dialog; UTF-16 decoding/legacy encodings pending |
 | FR-11 | Preserve line-ending convention when saving. | 3 | EOL enum exists; detection/conversion/preservation not implemented |
 | FR-12 | Find and replace text. | 3 | Not implemented |

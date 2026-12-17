@@ -6,20 +6,20 @@ Build a lightweight, native Windows alternative to the classic Notepad workflow:
 
 Priorities are low RAM use, small disk footprint, fast startup, and responsive editing. Rust provides a native compiled application and dependency control; Rust alone does not prove lower resource use. Compare actual measurements against Windows Notepad under documented, equivalent conditions.
 
-## Current progress (17 December 2026)
+## Current progress (18 December 2026)
 
 | Area | Status | Evidence / limitation |
 |---|---|---|
 | Cargo project foundation | Implemented | Cargo.toml, Cargo.lock, src/lib.rs, src/main.rs |
 | Document model | Implemented | src/document.rs; path, modified state, encoding/EOL metadata; no Win32 handles |
 | Application document state | Implemented | src/app.rs; collection, active index, add/select/close operations |
-| Core and helper tests | Implemented | 57 automated tests pass locally (Document, AppState/confirmation, file I/O, commands, dialogs mapping, UTF-16 conversion, word delete, theme palette/COLORREF conversion) |
+| Core and helper tests | Implemented | 76 library/integration tests pass locally (Document, AppState/confirmation, TabsState HWND uniqueness, file I/O, commands, dialogs mapping, UTF-16 conversion, word delete, theme palette/COLORREF conversion) |
 | Windows x64 CI | Configured | Windows x64 workflow runs both jobs; see the current PR checks for the latest result |
 | Native Win32 main window and message loop | **Implemented** | src/main.rs, src/window.rs; class registration, resizable window, message loop, accelerator handling, window-state cleanup |
 | Native multiline EDIT editing surface | **Implemented** | src/window.rs; child EDIT fills client area, resizes with window, edits active document state; Unicode smoke-tested |
 | Integrated dark theme | **Implemented** | src/theme.rs; charcoal `#191B20` background, soft white `#ECEEF2` text via `WM_CTLCOLOREDIT`/`WM_CTLCOLORSTATIC`, DWM dark title bar when supported (graceful fallback); fixed theme only |
 | Native menus, dialogs and file I/O | **Implemented** | src/menu.rs, src/dialogs.rs, src/file.rs, src/window.rs: native File/Edit/Help menu bar, Cmd IDs 1001–1014, accelerators, Open/Save As common dialogs, error/about/unsaved prompts, UTF-8 (+optional BOM) read/write, dynamic title, modified tracking, unsaved-change flows; Redo disabled (native EDIT lacks redo) |
-| Tabs in the UI | Not started | Model supports multiple documents; UI exposes one EDIT control |
+| Tabs in the UI | **Implemented** | Native `SysTabControl32`, one per-document EDIT, tab switching, close-tab and application-close handling; native desktop behavior pending manual verification |
 | Encoding/EOL detection and serialization | Partially implemented | Strict UTF-8 with optional UTF-8 BOM is read/written; UTF-16 BOMs rejected with a clear error; other encodings and EOL preservation deferred |
 | Performance measurements | Not started | Executable exists; memory, size, startup and responsiveness measurements pending |
 
@@ -112,9 +112,9 @@ Keep the first UI milestone bounded. It may expose one document even though the 
 
 ### Phase 2 — Tabs and essential document workflow
 
-8. Add native tabs using SysTabControl32, with one EDIT child per document (subject to the handle-ownership decision). Switching tabs shows the corresponding control and hides inactive ones, preserving selection and undo state where Windows supports it.
-9. Add new-tab behavior, close-tab behavior, Ctrl+W, and per-document unsaved-change handling.
-10. Verify document lifecycle, active-document routing, and native-resource cleanup with tests where possible and a documented manual UI checklist.
+8. [x] Add native tabs using SysTabControl32, with one EDIT child per document. Switching tabs shows the corresponding control and hides inactive ones, preserving selection and undo state where Windows supports it.
+9. [x] Add new-tab behavior, close-tab behavior, Ctrl+W, and per-document unsaved-change handling.
+10. [x] Implement document lifecycle and active-document routing with automated model/tests plus a documented manual UI checklist.
 
 ### Phase 3 — Text compatibility and daily-use features
 
@@ -224,6 +224,20 @@ Pending manual verification from the earlier Win32 surface (not yet performed):
 ### Performance evaluation
 
 Compare release JustNotes and Windows Notepad under the same Windows version and equivalent conditions. Record executable size, process memory (including private bytes/private working set where available), startup behavior, document size, and number of open documents. Repeat measurements and report methodology. No numeric performance claim is accepted without measurements.
+
+### Phase 2 native manual checklist
+
+Pending visual and interaction verification:
+
+- Start with one empty Untitled tab.
+- Create multiple tabs and enter different text in each.
+- Switch repeatedly and verify cursor, selection, scroll and undo are preserved.
+- Open several files and switch between them.
+- Save and Save As documents while each tab is active or inactive.
+- Close unmodified, modified-Save, modified-Don't-Save and modified-Cancel tabs.
+- Close an inactive tab and the last tab.
+- Close the application with several modified documents and cancel/complete prompts.
+- Repeat tab create/close cycles and watch for resource leaks.
 
 ## Known technical risks
 
