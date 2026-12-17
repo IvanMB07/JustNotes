@@ -14,7 +14,7 @@ Priorities are low RAM use, small disk footprint, fast startup, and responsive e
 | Document model | Implemented | src/document.rs; path, modified state, encoding/EOL metadata; no Win32 handles |
 | Application document state | Implemented | src/app.rs; collection, active index, add/select/close operations |
 | Core and helper tests | Implemented | 26 tests pass locally (Document, AppState, UTF-16 conversion helper) |
-| Windows x64 CI | Configured; previously verified | PR #2 pipeline passed; the Win32 change awaits validation in its own PR |
+| Windows x64 CI | Configured and verified | PR #4 pipeline passed both jobs for the Win32 change |
 | Native Win32 main window and message loop | **Implemented** | src/main.rs, src/window.rs; class registration, resizable 800x600 window, message loop |
 | Native multiline EDIT editing surface | **Implemented** | src/window.rs; child EDIT fills client area and resizes with window; Unicode text smoke-tested |
 | Native menus, dialogs and file I/O | Not started | Next task: File/Edit/View menus and command routing |
