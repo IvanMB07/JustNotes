@@ -38,7 +38,6 @@ jobs:
   rust:
     name: Rust validation (Windows x64)
     runs-on: windows-latest
-    if: ${{ hashFiles('Cargo.toml') != '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
