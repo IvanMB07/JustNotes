@@ -2,109 +2,128 @@
 
 ## Product objective
 
-Build a lightweight, native Windows alternative to the classic Notepad experience. The application should focus on the functions expected from a straightforward text editor—editing plain text, tabs, creating/opening/saving files, search, and essential preferences—without AI features, accounts, cloud services, telemetry, or unrelated product additions.
+Build a lightweight, native Windows alternative to the classic Notepad workflow: plain-text editing, tabs, standard file operations, search, and modest preferences. Exclude AI, accounts, cloud services, telemetry, and unrelated additions.
 
-The primary engineering priorities are low RAM use, small disk footprint, fast startup, and responsive editing. Rust is selected for a native compiled application and control over dependencies; using Rust alone does not prove that the application will be lighter. Compare actual measurements against Windows Notepad under documented, equivalent conditions.
+Priorities are low RAM use, small disk footprint, fast startup, and responsive editing. Rust provides a native compiled application and dependency control; Rust alone does not prove lower resource use. Compare actual measurements against Windows Notepad under documented, equivalent conditions.
 
-**Compatibility boundary:** the target is the classic, focused Notepad workflow, not feature parity with every current or future Windows Notepad capability. New features require an explicit scope decision.
+## Current progress (17 December 2026)
+
+| Area | Status | Evidence / limitation |
+|---|---|---|
+| Cargo project foundation | Implemented | Cargo.toml, Cargo.lock, src/lib.rs |
+| Document model | Implemented | src/document.rs; path, modified state, encoding/EOL metadata, provisional EDIT-handle placeholder |
+| Application document state | Implemented | src/app.rs; collection, active index, add/select/close operations |
+| Core model tests | Implemented | 24 tests pass locally and in GitHub Actions |
+| Windows x64 CI | Implemented and verified | Formatting, Clippy, tests, check and release build passed in PR #2 |
+| Native Win32 window/message loop | Not started | No src/main.rs |
+| EDIT control, menus, dialogs and file I/O | Not started | No Win32 application behavior |
+| Tabs in the UI | Not started | Model supports multiple documents; no tab control |
+| Encoding/EOL detection and serialization | Not started | Metadata enums exist; no conversion/file implementation |
+| Performance measurements | Not started | No executable or comparable runtime measurements |
+
+**Current build artifact:** cargo build --release builds the library target (libjustnotes.rlib), not justnotes.exe.
 
 ## Key architectural decisions
 
-- Do not implement a text editor from scratch. Use the native Windows multiline `EDIT` control as the initial editing surface.
-- Use Rust and the official `windows` crate.
-- No UI frameworks such as egui, iced, or Tauri.
-- One native executable; no installer initially.
-- Design the document model for multiple documents from day one: `Vec<Document>` plus an active-document identity/index. Each `Document` is associated with its EDIT control and metadata (path, modified state, encoding, and EOL).
-- Keep file bytes and the EDIT control's in-memory text representation separate.
+- Use the native Windows multiline EDIT control as the initial editing surface; do not build a text editor from scratch.
+- Use Rust and the official windows crate. No egui, iced, Tauri, or other UI framework.
+- Target one native executable; no installer initially.
+- The model supports multiple documents from day one: AppState owns Vec<Document> and tracks the active document index.
+- Keep file bytes separate from the EDIT control's in-memory text representation.
+- **Win32 handle ownership is not finalized.** Document.edit_handle: Option<isize> is a placeholder, not a typed HWND or established ownership contract. Resolve this before integrating native controls; consider whether the UI layer should own HWND lifecycle and merely associate a handle with a document.
 
 ## Performance principles
 
-- Keep runtime dependencies and background work to a minimum.
-- Avoid telemetry, network access, account systems, AI integrations, and unnecessary services.
-- Prefer native controls and Windows APIs where they provide the required behavior.
-- Measure release builds, not debug builds, for binary size and runtime comparisons.
-- Record memory conditions (idle/open document, document size, number of tabs, warm/cold start) and compare with Windows Notepad using the same workload.
-- Treat the single-digit-MB memory objective as aspirational. Do not trade correctness or stability for an unverified number.
+- Minimize runtime dependencies and background work.
+- No telemetry, network access, accounts, or AI integrations.
+- Prefer native controls and Windows APIs.
+- Measure release builds for binary size and runtime comparisons.
+- Record memory conditions (idle/open document, document size, tab count, warm/cold start) and compare with Windows Notepad using the same workload.
+- Treat a single-digit-MB memory objective as aspirational, not a promise.
+
+## Current Rust foundation
+
+The package is named justnotes, edition 2021, and uses windows = 0.58. Cargo.toml currently declares Win32 features including Win32_System_Ole, although no Win32 APIs are used yet; it also declares tempfile, which is not yet used by the current source. Revisit dependencies and feature gates when implementing concrete APIs, removing unused entries where appropriate.
+
+The release profile currently sets opt-level = "z", LTO, one codegen unit, stripping, and panic = "abort". These are configuration choices, not validated performance wins. Measure the executable once an executable target exists before making performance claims.
 
 ## Target structure
 
-```
-JustNotes/
-├── Cargo.toml
-├── Cargo.lock
-├── src/
-│   ├── main.rs
-│   ├── app.rs
-│   ├── menu.rs
-│   ├── file.rs
-│   ├── find.rs
-│   ├── settings.rs
-│   └── win32.rs
-├── tests/
-├── docs/
-└── README.md
-```
+Current source files are src/lib.rs, src/document.rs, and src/app.rs. Likely future responsibilities:
 
-Modules and test locations may evolve as implementation makes their responsibilities clearer. Do not create empty modules solely to match this diagram.
+- main.rs: GUI entry point, main window, message loop.
+- app.rs: application state and document coordination.
+- menu.rs: native menus and command routing.
+- file.rs: file I/O, encoding and EOL conversion.
+- find.rs: find/replace integration.
+- settings.rs: user preferences.
+- win32.rs: shared Win32 helpers.
 
-## Cargo and release configuration
-
-Use Rust stable, edition 2021 initially, and the official `windows` crate. Add only the Win32 feature modules required by the APIs actually used; do not enable a speculative superset. The initial candidate features include Foundation, Gdi, LibraryLoader, Controls, Controls_Dialogs, Input_KeyboardAndMouse, Shell, and WindowsAndMessaging. Add DWM only if a concrete feature needs it.
-
-Use a Windows GUI subsystem so the application does not open a console. Tune the release profile for compact output only after measuring the effect of options such as size optimization, LTO, one codegen unit, stripping, and abort-on-panic.
+Introduce modules when a concrete responsibility exists; do not create empty placeholders.
 
 ## Development method: TDD
 
-Every behavior-sized task follows **Red-Green-Refactor**:
+Every behavior-sized task follows Red-Green-Refactor:
 
-1. **Red:** write focused tests first and run them. Observe and inspect the expected failure; distinguish it from test/build setup failures.
+1. **Red:** write focused tests first, run them, and inspect the expected failure. Distinguish behavior failures from setup/build failures.
 2. **Green:** implement the minimum code required to pass.
-3. **Refactor:** improve the design while keeping tests green.
+3. **Refactor:** improve design while keeping tests green.
 4. Run formatting, relevant tests, static checks, and builds; inspect the full diff.
 
-Do not create all future tests in advance. Add tests alongside each small capability. Keep the Red state local and uncommitted; only publish a passing state so GitHub Actions remains a useful quality gate. Use automated tests for pure logic and file behavior. For native window/message behavior that cannot be tested reliably in CI, maintain explicit manual test steps.
+Add tests incrementally, not speculatively for all future features. Keep Red local and uncommitted; publish only passing states. Use automated tests for pure logic and file behavior. For native window/message behavior that cannot be tested reliably in CI, maintain explicit manual test steps.
 
 ## Delivery sequence
 
-Each numbered item is a separate, small task or prompt. Do not ask the coding agent to implement an entire phase at once.
+Each numbered item is a separate, bounded task. Do not implement an entire phase in one change.
 
 ### Phase 0 — Project and quality foundation
 
-0.1. Initialize the minimal Cargo project and test layout. Add the smallest meaningful tests for the initial document-state model first, observe the expected Red result, implement the minimum model, and reach Green. Keep Win32 UI out of this task.
+**Status: core model and CI foundation implemented.**
 
-0.2. Confirm GitHub Actions runs formatting, Clippy, tests, compilation, and release build on Windows x64. Ensure the workflow is green on the first Rust-enabled commit.
+- [x] Initialize Cargo project and library crate.
+- [x] Implement the initial Document model.
+- [x] Implement AppState with multi-document collection and active-document transitions.
+- [x] Add focused unit tests for the implemented model.
+- [x] Add Windows x64 GitHub Actions validation.
+- [x] Fix the workflow so documentation and Rust jobs execute.
+- [ ] Reconcile remaining manifest/documentation details as implementation advances (unused dependencies/features, license file, measured release profile).
 
 ### Phase 1 — Core single-window editor
 
-1. Create the main native Win32 window and message loop.
-2. Add the multiline EDIT child control and resize it with the parent.
-3. Add native File/Edit/View menus and command routing.
-4. Implement New/Open/Save/Save As for the active document.
-5. Add unsaved-change prompts, modified-state tracking, and a dynamic window title.
-6. Support opening a path at startup and file drag-and-drop.
+**Status: not started. Next development phase.**
+
+1. Resolve ownership/lifetime boundary between Document and native EDIT HWNDs before introducing handles into UI code.
+2. Add the Windows GUI executable entry point and create the main native Win32 window with a message loop.
+3. Add a multiline EDIT child control and resize it with the parent.
+4. Add native File/Edit/View menus and command routing.
+5. Implement New/Open/Save/Save As for the active document.
+6. Add unsaved-change prompts, modified-state tracking, and a dynamic window title.
+7. Support opening a path at startup and file drag-and-drop.
+
+Keep the first UI milestone bounded. It may expose one document even though the model supports several.
 
 ### Phase 2 — Tabs and essential document workflow
 
-7. Add native tabs using `SysTabControl32`, with one EDIT child per document. Switching tabs shows the corresponding control and hides inactive ones, preserving selection and undo state where Windows supports it.
-8. Add new-tab behavior, close-tab behavior, Ctrl+W, and per-document unsaved-change handling.
-9. Verify document lifecycle, active-document routing, and resource cleanup with tests where possible and a documented manual UI checklist.
+8. Add native tabs using SysTabControl32, with one EDIT child per document (subject to the handle-ownership decision). Switching tabs shows the corresponding control and hides inactive ones, preserving selection and undo state where Windows supports it.
+9. Add new-tab behavior, close-tab behavior, Ctrl+W, and per-document unsaved-change handling.
+10. Verify document lifecycle, active-document routing, and native-resource cleanup with tests where possible and a documented manual UI checklist.
 
 ### Phase 3 — Text compatibility and daily-use features
 
-10. Detect UTF-8, UTF-16 LE, and UTF-16 BE BOMs. Without a BOM, assume UTF-8 and define/test a fallback policy for invalid byte sequences.
-11. Normalize line endings for the EDIT control's representation and preserve the original document EOL convention when saving.
-12. Add Find/Replace using native common dialogs and registered notifications.
-13. Add Go To Line, Select All, F5 date/time insertion, and zoom controls.
-14. Add word wrap. Recreating the EDIT control may be necessary; preserve text, selection, and document state during the transition.
-15. Evaluate an optional status bar for line/column, encoding, and EOL.
+11. Detect UTF-8, UTF-16 LE, and UTF-16 BE BOMs. Without a BOM, assume UTF-8 and define/test a fallback policy for invalid byte sequences.
+12. Normalize line endings for the EDIT control's representation and preserve the original document EOL convention when saving.
+13. Add Find/Replace using native common dialogs and registered notifications.
+14. Add Go To Line, Select All, F5 date/time insertion, and zoom controls.
+15. Add word wrap. Recreating the EDIT control may be necessary; preserve text, selection, and document state during the transition.
+16. Evaluate an optional status bar for line/column, encoding, and EOL.
 
 ### Phase 4 — Modest customization and polish
 
-16. Add font selection through the native Choose Font dialog.
-17. Add a dark editing area and title-bar treatment. Native menus may remain light if dark-mode support adds disproportionate complexity.
-18. Persist settings and window geometry under `%APPDATA%\JustNotes\`.
-19. Add an application icon, manifest, and Per-Monitor V2 DPI awareness.
-20. Add rounded window corners where supported, with graceful fallback.
+17. Add font selection through the native Choose Font dialog.
+18. Add a dark editing area and title-bar treatment. Native menus may remain light if dark-mode support adds disproportionate complexity.
+19. Persist settings and window geometry under %APPDATA%\JustNotes\.
+20. Add an application icon, manifest, and Per-Monitor V2 DPI awareness.
+21. Add rounded window corners where supported, with graceful fallback.
 
 ## Explicitly out of scope
 
@@ -112,21 +131,21 @@ Session auto-restore, spell checking, syntax highlighting, plugins, advanced pri
 
 ## CI quality gate
 
-GitHub Actions should run on Windows x64 for pushes and pull requests to `main` and `develop`:
+GitHub Actions runs on Windows x64 for pushes and pull requests to main and develop:
 
-- `cargo fmt --all -- --check`
-- `cargo clippy --all-targets -- -D warnings`
-- `cargo test --all-targets`
-- `cargo check`
-- `cargo build --release`
+- cargo fmt --all -- --check
+- cargo clippy --all-targets -- -D warnings
+- cargo test --all-targets
+- cargo check
+- cargo build --release
 
-The documentation validation job may run before a Cargo project exists. The Rust job should be conditional on `Cargo.toml` existing. Keep the pipeline simple; add matrix builds or extra platforms only when the supported platform scope expands.
+A separate documentation job checks required repository documents. Both jobs were observed passing in the PR #2 validation run after removal of the unsupported job-level hashFiles() condition.
 
 ## Verification strategy
 
 ### Automated tests
 
-Prioritize deterministic tests for document-state transitions, path/title derivation, encoding detection/serialization, EOL conversion, and file operations. Test the behavior, including error cases. Do not claim these tests validate native UI interactions.
+Prioritize deterministic tests for document-state transitions, path/title derivation, encoding detection/serialization, EOL conversion, and file operations. Test behavior, including error cases. Do not claim these tests validate native UI interactions.
 
 ### Manual Windows test corpus
 
@@ -146,7 +165,7 @@ Compare release JustNotes and Windows Notepad under the same Windows version and
 
 ## Known technical risks
 
-- Win32 API signatures and feature gates depend on the selected `windows` crate version.
+- Win32 API signatures and feature gates depend on the selected windows crate version.
 - The native EDIT control has limits and behavior that must be validated against intended document sizes and features.
 - Native message handling, tab/document lifecycle, encoding conversion, and dark-mode behavior require careful testing.
 - Windows UI automation may not be practical for every interaction; document manual validation honestly.
