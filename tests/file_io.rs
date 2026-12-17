@@ -133,7 +133,10 @@ fn write_to_directory_returns_write_error() {
 
     let error = write_text_file(&target, "data", Encoding::Utf8).expect_err("write must fail");
 
-    assert!(matches!(error, FileError::Write { .. }));
+    assert!(matches!(
+        error,
+        FileError::Write { .. } | FileError::Replace { .. } | FileError::Sync { .. }
+    ));
 }
 
 #[test]

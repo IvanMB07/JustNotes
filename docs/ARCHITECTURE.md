@@ -43,6 +43,7 @@ JustNotes is a small, single-process Win32 desktop application. Rust owns applic
 
 - `dialogs.rs` wraps native `GetOpenFileNameW`/`GetSaveFileNameW` (`OFN_EXPLORER`, file/path existence checks, overwrite prompt for Save, `OFN_NOCHANGEDIR`, text/all file filters, default `txt` extension), `MessageBoxW` error/about/unsaved prompts (Save/Don't Save/Cancel) and maps unknown/closed prompt results to Cancel.
 - `file.rs` reads strict UTF-8, strips an optional UTF-8 BOM and records `Encoding::Utf8Bom`; UTF-16 LE/BE BOMs return a comprehensible unsupported-encoding error; invalid UTF-8 returns an explicit error; `from_utf8_lossy` is never used. Writing emits UTF-8 with a BOM only when the document encoding is `Utf8Bom`.
+- **Safe save mechanism**: `write_text_file` creates a uniquely named temporary file in the same directory using `create_new` to avoid collisions, writes all bytes, calls `flush` and `sync_all`, drops the handle, then atomically replaces the target using `MoveFileExW` with `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH` on Windows (which replaces an existing destination or creates it if absent) or `fs::rename` on other platforms. If any step fails before the replacement, the original file is untouched and the temporary file is cleaned up. Errors are reported as distinct `FileError` variants (`Write`, `Sync`, `Replace`, `Cleanup`) with the target path and underlying OS error.
 - Encoding/EOL preservation beyond UTF-8/BOM is deferred; full UTF-16 decoding and EOL normalization are not implemented.
 
 ### Visual theme — src/theme.rs

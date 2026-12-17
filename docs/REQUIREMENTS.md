@@ -39,7 +39,7 @@ JustNotes is a lightweight alternative to the classic Windows Notepad workflow: 
 | NFR-04 | Minimize resource use and executable size; targets are measured, not assumed. | Repeatable comparison against Windows Notepad | Not measured; earlier local smoke check observed stable GDI object count across resize/repaint cycles |
 | NFR-05 | Handle Unicode text, including accented characters and emoji. | Automated and manual test corpus | Unicode title tests; UTF-16 helper tests; file round-trip automated; UI open/save smoke-tested with accents/emoji and UTF-8 BOM; UTF-16/legacy decoding not implemented |
 | NFR-06 | Keep operations responsive for representative text files. | Repeatable manual performance checks | Not measured; full text is read from EDIT only on save, while typing tracks only the native modified flag |
-| NFR-07 | Apply test-driven development to behavior-sized changes. | Review commits/diffs and observe Red-Green-Refactor evidence | Workflow adopted; 57 automated tests; Red-Green observed for file I/O, command IDs, word-delete ranges, dialog result mapping and document/app state; Win32 menu/dialog/file flows covered by local smoke checks |
+| NFR-07 | Apply test-driven development to behavior-sized changes. | Review commits/diffs and observe Red-Green-Refactor evidence | Workflow adopted; 61 automated tests; Red-Green observed for file I/O (including safe-save), command IDs, word-delete ranges, dialog result mapping and document/app state; Win32 menu/dialog/file flows covered by local smoke checks |
 | NFR-08 | Keep CI green for every published change. | GitHub Actions on pushes and pull requests | Windows x64 CI configured; check the current PR for the latest run status |
 
 ## Implemented visual baseline

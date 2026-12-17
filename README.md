@@ -38,7 +38,7 @@ The repository now contains a native Win32 GUI executable and the initial Rust c
   - strict UTF-8 text file reading/writing with optional UTF-8 BOM preservation; UTF-16 BOM files and invalid UTF-8 are rejected with explicit error dialogs;
   - an integrated dark theme: charcoal `#191B20` background, soft white `#ECEEF2` text, a native dark title bar through DWM when supported, and native system selection/caret behavior;
   - a functional multiline native `EDIT` control with dark colors that fills the client area, resizes with the window, and receives initial focus.
-- 57 automated tests covering the document/application models, file I/O, command IDs, UTF-16 conversion, word-delete ranges, dialog result mapping, and theme palette/COLORREF conversion.
+- 61 automated tests covering the document/application models, file I/O, command IDs, UTF-16 conversion, word-delete ranges, dialog result mapping, and theme palette/COLORREF conversion.
 - GitHub Actions validation on Windows x64.
 
 The following documented features are **not implemented yet**: startup file paths and drag-and-drop, tabs or multiple visible documents, UTF-16 decoding and general encoding/EOL preservation, Find/Replace, Go To Line, zoom, word wrap, configurable/selectable themes, a settings dialog, and persisted preferences. Redo is not available because the classic Win32 `EDIT` control supports undo only. Native menus and scrollbars may remain system-themed/light.
