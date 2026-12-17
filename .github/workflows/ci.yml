@@ -11,10 +11,35 @@ permissions:
   contents: read
 
 jobs:
-  validate:
-    name: Validate (Windows x64)
+  documentation:
+    name: Validate repository foundation
     runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
+      - name: Verify project documentation
+        shell: pwsh
+        run: |
+          $required = @(
+            "README.md",
+            "AGENTS.md",
+            "CONTRIBUTING.md",
+            "docs/PLAN.md",
+            "docs/ARCHITECTURE.md",
+            "docs/REQUIREMENTS.md",
+            "docs/decisions/ADR-0001-native-win32-edit-control.md",
+            "docs/decisions/ADR-0002-multi-document-state.md"
+          )
+          $missing = $required | Where-Object { -not (Test-Path $_) }
+          if ($missing) {
+            Write-Error "Missing required documentation: $($missing -join ', ')"
+          }
+
+  rust:
+    name: Rust validation (Windows x64)
+    runs-on: windows-latest
+    if: ${{ hashFiles('Cargo.toml') != '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
