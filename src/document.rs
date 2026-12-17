@@ -6,6 +6,7 @@ use std::path::PathBuf;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Encoding {
     Utf8,
+    Utf8Bom,
     Utf16Le,
     Utf16Be,
 }
@@ -23,6 +24,8 @@ pub enum EolFormat {
 pub struct Document {
     /// Optional file path
     path: Option<PathBuf>,
+    /// In-memory text content
+    content: String,
     /// Whether the document has unsaved changes
     modified: bool,
     /// Text encoding
@@ -36,6 +39,7 @@ impl Document {
     pub fn new() -> Self {
         Self {
             path: None,
+            content: String::new(),
             modified: false,
             encoding: Encoding::Utf8,
             eol_format: EolFormat::Crlf,
@@ -46,10 +50,38 @@ impl Document {
     pub fn with_path(path: PathBuf) -> Self {
         Self {
             path: Some(path),
+            content: String::new(),
             modified: false,
             encoding: Encoding::Utf8,
             eol_format: EolFormat::Crlf,
         }
+    }
+
+    /// Create an unmodified document from loaded file content.
+    pub fn from_loaded(path: PathBuf, content: String, encoding: Encoding) -> Self {
+        Self {
+            path: Some(path),
+            content,
+            modified: false,
+            encoding,
+            eol_format: EolFormat::Crlf,
+        }
+    }
+
+    /// Get the document's in-memory text content.
+    pub fn content(&self) -> &str {
+        &self.content
+    }
+
+    /// Replace the document's in-memory text content.
+    pub fn set_content(&mut self, content: String) {
+        self.content = content;
+    }
+
+    /// Get the window title for this document, including its modified marker.
+    pub fn window_title(&self) -> String {
+        let marker = if self.modified { "*" } else { "" };
+        format!("{marker}{} - JustNotes", self.title())
     }
 
     /// Get the document's file path
@@ -195,5 +227,48 @@ mod tests {
         assert_eq!(doc.path(), Some(&PathBuf::from(r"C:\test.txt")));
         doc.clear_path();
         assert!(doc.path().is_none());
+    }
+
+    #[test]
+    fn new_document_has_empty_content() {
+        let doc = Document::new();
+        assert_eq!(doc.content(), "");
+    }
+
+    #[test]
+    fn document_content_can_be_replaced() {
+        let mut doc = Document::new();
+        doc.set_content("hola 😀".to_string());
+        assert_eq!(doc.content(), "hola 😀");
+    }
+
+    #[test]
+    fn loaded_document_stores_path_content_encoding_and_is_unmodified() {
+        let path = PathBuf::from(r"C:\docs\nota.txt");
+        let doc = Document::from_loaded(path.clone(), "contenido".to_string(), Encoding::Utf8Bom);
+
+        assert_eq!(doc.path(), Some(&path));
+        assert_eq!(doc.content(), "contenido");
+        assert_eq!(doc.encoding(), Encoding::Utf8Bom);
+        assert!(!doc.is_modified());
+        assert_eq!(doc.title(), "nota.txt");
+    }
+
+    #[test]
+    fn window_title_reflects_name_and_modified_state() {
+        let mut doc = Document::new();
+        assert_eq!(doc.window_title(), "Untitled - JustNotes");
+
+        doc.set_modified(true);
+        assert_eq!(doc.window_title(), "*Untitled - JustNotes");
+
+        let mut loaded = Document::from_loaded(
+            PathBuf::from(r"C:\docs\document.txt"),
+            String::new(),
+            Encoding::Utf8,
+        );
+        assert_eq!(loaded.window_title(), "document.txt - JustNotes");
+        loaded.set_modified(true);
+        assert_eq!(loaded.window_title(), "*document.txt - JustNotes");
     }
 }

@@ -2,6 +2,33 @@
 
 use crate::document::Document;
 
+/// User decision for a document with unsaved changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveChoice {
+    Save,
+    DontSave,
+    Cancel,
+}
+
+/// Decide whether a flow may continue when a document has unsaved changes.
+///
+/// `prompt` is called only for a modified document and `save` only when the user
+/// chooses to save. Continuing requires the save attempt to succeed.
+pub fn confirm_modified_document<P, S>(modified: bool, prompt: P, save: S) -> bool
+where
+    P: FnOnce() -> SaveChoice,
+    S: FnOnce() -> bool,
+{
+    if !modified {
+        return true;
+    }
+    match prompt() {
+        SaveChoice::Save => save(),
+        SaveChoice::DontSave => true,
+        SaveChoice::Cancel => false,
+    }
+}
+
 /// Application state holding open documents and the active document.
 #[derive(Debug)]
 pub struct AppState {
@@ -108,6 +135,23 @@ impl AppState {
     pub fn close_active_document(&mut self) -> Option<Document> {
         let index = self.active_index?;
         self.close_document(index)
+    }
+
+    /// Replace the active document, or add it when no document exists.
+    pub fn replace_active_document(&mut self, document: Document) -> usize {
+        if let Some(index) = self.active_index {
+            self.documents[index] = document;
+            index
+        } else {
+            self.add_document(document)
+        }
+    }
+
+    /// Display title for the active document, or a fallback application title.
+    pub fn window_title(&self) -> String {
+        self.active_document()
+            .map(Document::window_title)
+            .unwrap_or_else(|| "JustNotes".to_string())
     }
 }
 
@@ -487,5 +531,121 @@ mod tests {
         assert_eq!(state.active_index(), None);
         assert!(state.close_active_document().is_none());
         assert_invariants(&state);
+    }
+
+    #[test]
+    fn replace_active_document_replaces_only_active_and_adds_when_empty() {
+        let mut state = AppState::new();
+        assert_eq!(state.replace_active_document(doc_named("first.txt")), 0);
+        assert_eq!(state.len(), 1);
+        assert_eq!(
+            state.active_document().map(Document::title),
+            Some("first.txt".to_string())
+        );
+
+        state.add_document(doc_named("second.txt"));
+        assert!(state.set_active(0));
+        let index = state.replace_active_document(doc_named("replacement.txt"));
+
+        assert_eq!(index, 0);
+        assert_eq!(titles(&state), vec!["replacement.txt", "second.txt"]);
+        assert_eq!(state.active_index(), Some(0));
+        assert_invariants(&state);
+    }
+
+    #[test]
+    fn window_title_tracks_active_document_state() {
+        let mut state = AppState::new();
+        state.new_document();
+        assert_eq!(state.window_title(), "Untitled - JustNotes");
+
+        state
+            .active_document_mut()
+            .expect("active document")
+            .set_modified(true);
+        assert_eq!(state.window_title(), "*Untitled - JustNotes");
+
+        state.replace_active_document(Document::from_loaded(
+            PathBuf::from(r"C:\notes\document.txt"),
+            "text".to_string(),
+            crate::document::Encoding::Utf8,
+        ));
+        assert_eq!(state.window_title(), "document.txt - JustNotes");
+    }
+
+    #[test]
+    fn confirm_modified_document_skips_prompt_when_unmodified() {
+        use std::cell::Cell;
+        let prompted = Cell::new(0);
+        let saved = Cell::new(0);
+
+        let proceed = confirm_modified_document(
+            false,
+            || {
+                prompted.set(prompted.get() + 1);
+                SaveChoice::Cancel
+            },
+            || {
+                saved.set(saved.get() + 1);
+                false
+            },
+        );
+
+        assert!(proceed);
+        assert_eq!(prompted.get(), 0);
+        assert_eq!(saved.get(), 0);
+    }
+
+    #[test]
+    fn confirm_modified_document_save_requires_success() {
+        use std::cell::Cell;
+        for (save_succeeds, expected) in [(true, true), (false, false)] {
+            let prompted = Cell::new(0);
+            let saved = Cell::new(0);
+
+            let proceed = confirm_modified_document(
+                true,
+                || {
+                    prompted.set(prompted.get() + 1);
+                    SaveChoice::Save
+                },
+                || {
+                    saved.set(saved.get() + 1);
+                    save_succeeds
+                },
+            );
+
+            assert_eq!(proceed, expected);
+            assert_eq!(prompted.get(), 1);
+            assert_eq!(saved.get(), 1);
+        }
+    }
+
+    #[test]
+    fn confirm_modified_document_dont_save_and_cancel() {
+        use std::cell::Cell;
+        let saved = Cell::new(0);
+        let proceed = confirm_modified_document(
+            true,
+            || SaveChoice::DontSave,
+            || {
+                saved.set(saved.get() + 1);
+                false
+            },
+        );
+        assert!(proceed);
+        assert_eq!(saved.get(), 0);
+
+        let saved = Cell::new(0);
+        let proceed = confirm_modified_document(
+            true,
+            || SaveChoice::Cancel,
+            || {
+                saved.set(saved.get() + 1);
+                true
+            },
+        );
+        assert!(!proceed);
+        assert_eq!(saved.get(), 0);
     }
 }

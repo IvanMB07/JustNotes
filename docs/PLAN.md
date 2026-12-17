@@ -13,14 +13,14 @@ Priorities are low RAM use, small disk footprint, fast startup, and responsive e
 | Cargo project foundation | Implemented | Cargo.toml, Cargo.lock, src/lib.rs, src/main.rs |
 | Document model | Implemented | src/document.rs; path, modified state, encoding/EOL metadata; no Win32 handles |
 | Application document state | Implemented | src/app.rs; collection, active index, add/select/close operations |
-| Core and helper tests | Implemented | 28 tests pass locally (Document, AppState, UTF-16 conversion, theme palette/COLORREF conversion) |
-| Windows x64 CI | Configured | Windows x64 workflow runs both jobs; see current PR #4 checks for the latest result |
-| Native Win32 main window and message loop | **Implemented** | src/main.rs, src/window.rs; class registration, resizable window, message loop |
-| Native multiline EDIT editing surface | **Implemented** | src/window.rs; child EDIT fills client area and resizes with window; Unicode text smoke-tested |
+| Core and helper tests | Implemented | 57 automated tests pass locally (Document, AppState/confirmation, file I/O, commands, dialogs mapping, UTF-16 conversion, word delete, theme palette/COLORREF conversion) |
+| Windows x64 CI | Configured | Windows x64 workflow runs both jobs; see the current PR checks for the latest result |
+| Native Win32 main window and message loop | **Implemented** | src/main.rs, src/window.rs; class registration, resizable window, message loop, accelerator handling, window-state cleanup |
+| Native multiline EDIT editing surface | **Implemented** | src/window.rs; child EDIT fills client area, resizes with window, edits active document state; Unicode smoke-tested |
 | Integrated dark theme | **Implemented** | src/theme.rs; charcoal `#191B20` background, soft white `#ECEEF2` text via `WM_CTLCOLOREDIT`/`WM_CTLCOLORSTATIC`, DWM dark title bar when supported (graceful fallback); fixed theme only |
-| Native menus, dialogs and file I/O | Not started | Next task: File/Edit/View menus and command routing |
+| Native menus, dialogs and file I/O | **Implemented** | src/menu.rs, src/dialogs.rs, src/file.rs, src/window.rs: native File/Edit/Help menu bar, Cmd IDs 1001–1014, accelerators, Open/Save As common dialogs, error/about/unsaved prompts, UTF-8 (+optional BOM) read/write, dynamic title, modified tracking, unsaved-change flows; Redo disabled (native EDIT lacks redo) |
 | Tabs in the UI | Not started | Model supports multiple documents; UI exposes one EDIT control |
-| Encoding/EOL detection and serialization | Not started | Metadata enums exist; no conversion/file implementation |
+| Encoding/EOL detection and serialization | Partially implemented | Strict UTF-8 with optional UTF-8 BOM is read/written; UTF-16 BOMs rejected with a clear error; other encodings and EOL preservation deferred |
 | Performance measurements | Not started | Executable exists; memory, size, startup and responsiveness measurements pending |
 
 **Current build artifact:** `cargo build --release` builds the library and `target/release/justnotes.exe`, a Windows GUI-subsystem executable.
@@ -46,23 +46,25 @@ Priorities are low RAM use, small disk footprint, fast startup, and responsive e
 
 ## Current Rust foundation
 
-The package is `justnotes`, edition 2021, and uses `windows = 0.58` with only the Win32 features currently needed by the implementation: `Win32_Foundation`, `Win32_System_LibraryLoader`, `Win32_UI_WindowsAndMessaging`, `Win32_Graphics_Gdi`, `Win32_Graphics_Dwm`, and `Win32_UI_Input_KeyboardAndMouse`. The unused `tempfile` dev-dependency and speculative features were removed from the manifest.
+The package is `justnotes`, edition 2021, and uses `windows = 0.58` with only the Win32 features currently needed by the implementation: `Win32_Foundation`, `Win32_System_LibraryLoader`, `Win32_UI_WindowsAndMessaging`, `Win32_Graphics_Gdi`, `Win32_Graphics_Dwm`, `Win32_UI_Input_KeyboardAndMouse`, and `Win32_UI_Controls_Dialogs`. The unused `tempfile` dev-dependency and speculative features were removed from the manifest.
 
 The release profile sets `opt-level = "z"`, LTO, one codegen unit, stripping, and `panic = "abort"`. These are configuration choices, not validated performance wins. A release executable now exists; measure its size, memory use, and startup behavior before making performance claims.
 
 ## Target structure
 
-Current source files are `src/lib.rs`, `src/main.rs`, `src/document.rs`, `src/app.rs`, `src/theme.rs`, and `src/window.rs`. Likely future responsibilities:
+Current source files are `src/lib.rs`, `src/main.rs`, `src/document.rs`, `src/app.rs`, `src/theme.rs`, `src/window.rs`, `src/menu.rs`, `src/dialogs.rs`, `src/file.rs`, and `src/win32.rs`. Responsibilities:
 
 - `main.rs`: GUI entry point and fatal-error reporting (implemented; delegates to `window.rs`).
-- `window.rs`: Win32 window class, main window, message loop, EDIT control, handle lifecycle and color-message routing (implemented for the Phase 1 surface).
+- `window.rs`: Win32 window class, main window, message loop, EDIT control, UI-owned `WindowState`/`AppState` integration, command routing, title/dirty tracking and handle lifecycle (implemented for the Phase 1 surface).
 - `theme.rs`: fixed dark palette, GDI brush ownership, EDIT coloring and DWM dark title-bar request (implemented).
-- `app.rs`: application state and document coordination.
-- `menu.rs`: native menus and command routing.
-- `file.rs`: file I/O, encoding and EOL conversion.
-- `find.rs`: find/replace integration.
-- `settings.rs`: user preferences.
-- `win32.rs`: shared Win32 helpers when a concrete shared need exists.
+- `app.rs`: application state, active-document management, reusable unsaved-change confirmation and document replacement (implemented).
+- `document.rs`: Win32-free document metadata and content model (implemented).
+- `menu.rs`: native menu bar, command identifiers and RAII accelerator table (implemented).
+- `dialogs.rs`: native Open/Save As common dialogs, error/about/unsaved-change message boxes (implemented).
+- `file.rs`: UTF-8 (optional BOM) text reading/writing and encoding errors (implemented; UTF-16 decoding and EOL preservation deferred).
+- `win32.rs`: shared null-terminated UTF-16 helper (implemented).
+- `find.rs`: find/replace integration (planned).
+- `settings.rs`: user preferences (planned).
 
 Introduce modules when a concrete responsibility exists; do not create empty placeholders.
 
@@ -95,16 +97,16 @@ Each numbered item is a separate, bounded task. Do not implement an entire phase
 
 ### Phase 1 — Core single-window editor
 
-**Status: items 1–3 completed, plus the integrated dark theme extension; next is item 4. The phase is not complete.**
+**Status: items 1–6 completed, plus the integrated dark theme extension; next is item 7. The phase is not complete.**
 
 1. [x] Resolve ownership/lifetime boundary between Document and native EDIT HWNDs before introducing handles into UI code.
 2. [x] Add the Windows GUI executable entry point and create the main native Win32 window with a message loop.
 3. [x] Add a multiline EDIT child control and resize it with the parent.
    - [x] Extend with the fixed integrated dark theme: `#191B20` background, `#ECEEF2` text, native Win32 `EDIT` coloring (`WM_CTLCOLOREDIT`/`WM_CTLCOLORSTATIC`), RAII GDI brush ownership, and DWM dark title bar when supported. No configurable themes or light theme yet.
-4. Add native File/Edit/View menus and command routing. **(next task)**
-5. Implement New/Open/Save/Save As for the active document.
-6. Add unsaved-change prompts, modified-state tracking, and a dynamic window title.
-7. Support opening a path at startup and file drag-and-drop.
+4. [x] Add native File/Edit/Help menus and command routing (with keyboard accelerators; Redo disabled because native EDIT lacks redo).
+5. [x] Implement New/Open/Save/Save As for the active document (strict UTF-8, optional UTF-8 BOM; UTF-16 rejected with an explicit error).
+6. [x] Add unsaved-change prompts, modified-state tracking, and a dynamic window title.
+7. [ ] Support opening a path at startup and file drag-and-drop. **(next task)**
 
 Keep the first UI milestone bounded. It may expose one document even though the model supports several.
 
@@ -187,6 +189,24 @@ Executed locally against `target/release/justnotes.exe` with Win32 API checks an
 - `WM_SIZE` resizing, minimize/maximize/restore, and Unicode text continued to work; the EDIT control still filled the client area.
 - `GetGuiResources` reported the same GDI object count before and after repeated resize/repaint cycles.
 - `WM_CLOSE` exited with code 0; release PE subsystem remained Windows GUI (2).
+
+### Phase 1 file, menu and dialog smoke checks (17 December 2026)
+
+Executed locally against `target/release/justnotes.exe` using Win32 control/message automation (not part of CI; one Windows 11 development environment; 43 assertions passed):
+
+- Initial window title was `Untitled - JustNotes` with an empty themed `EDIT` and a native menu bar with top-level `&File`, `&Edit`, `&Help` (6/8/1 items respectively); Redo was grayed/disabled.
+- Menu/accelerator commands were dispatched with `WM_COMMAND` notification codes 0 (menu) and 1 (accelerator); typing marked the title `*Untitled - JustNotes`, and Ctrl+Delete removed the next word while Ctrl+Backspace removed the previous word; Select All selected the full text.
+- Save As opened the native dialog, wrote UTF-8 bytes, cleared the native modify flag and updated the title to the file name; Save on the existing path rewrote the file without prompting.
+- Unsaved-change prompts appeared for New, Open, Exit and window close; Cancel kept content and modified state, Don't Save discarded edits, and Save continued only after a successful Save As. Cancelling Save As during a prompt aborted the pending action.
+- Open loaded UTF-8 text with accents/emoji; invalid UTF-8 and UTF-16 LE BOM files produced explicit error dialogs and left the current document/title unchanged; a UTF-8 BOM file round-tripped with its BOM preserved.
+- Saving to a read-only file produced a save error, left the file unchanged, and kept the modified title and editor content.
+- Synthetic key messages routed through `TranslateAcceleratorW` were observed to open Save As (Ctrl+S), open the unsaved prompt on New (Ctrl+N), and delete the previous word (Ctrl+Backspace).
+
+Pending manual verification for this milestone:
+
+- Physical keyboard typing/shortcut combinations and visual inspection of native menus, dialogs, message boxes, and focus/caret behavior on a real desktop session.
+- Clean-machine Windows 10/11 x64 checks, alternate DPI/scaling, and dark-menu/scrollbar appearance under different Windows themes.
+- Large-file behavior, permission-denied/missing-file dialogs chosen interactively, and final UTF-16/legacy encoding policy.
 
 Pending manual/version verification (not yet performed):
 

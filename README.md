@@ -27,17 +27,21 @@ The single-digit-MB memory target is an optimization goal to measure, not a guar
 The repository now contains a native Win32 GUI executable and the initial Rust core model:
 
 - Cargo package and lockfile (`windows` crate with only the Win32 features currently used).
-- `Document` model with path, modified state, and encoding/EOL metadata; it stores no Win32 handles.
-- `AppState` with a collection of documents and active-document selection/close operations.
+- `Document` model with path, content, modified state, and encoding/EOL metadata; it stores no Win32 handles.
+- `AppState` with a collection of documents, active-document selection/close operations, reusable unsaved-change confirmation, and active-document replacement.
 - `target/release/justnotes.exe`, a Windows GUI-subsystem executable with:
-  - a resizable native Win32 main window titled `JustNotes`;
-  - a standard Win32 message loop;
+  - a resizable native Win32 main window with a dynamic title (`Untitled - JustNotes`, `document.txt - JustNotes`, `*document.txt - JustNotes` for modified documents);
+  - a standard Win32 message loop and native File/Edit/Help menu bar;
+  - File commands: New, Open, Save, Save As, Exit; Edit commands: Undo, Cut, Copy, Paste, Select All; Help: About JustNotes (name and version);
+  - keyboard shortcuts: Ctrl+N/O/S, Ctrl+Shift+S, Ctrl+Z, Ctrl+X/C/V/A, Ctrl+Delete, and Ctrl+Backspace (Redo is disabled because the native EDIT control has no redo);
+  - native Open and Save As dialogs plus Save/Don't Save/Cancel prompts when New, Open, Exit, or closing the window would discard unsaved changes;
+  - strict UTF-8 text file reading/writing with optional UTF-8 BOM preservation; UTF-16 BOM files and invalid UTF-8 are rejected with explicit error dialogs;
   - an integrated dark theme: charcoal `#191B20` background, soft white `#ECEEF2` text, a native dark title bar through DWM when supported, and native system selection/caret behavior;
   - a functional multiline native `EDIT` control with dark colors that fills the client area, resizes with the window, and receives initial focus.
-- Unit tests for the document model, application-state transitions, UTF-16 conversion helper, and theme palette/COLORREF conversion (28 tests total).
+- 61 automated tests covering the document/application models, file I/O, command IDs, UTF-16 conversion, word-delete ranges, dialog result mapping, and theme palette/COLORREF conversion.
 - GitHub Actions validation on Windows x64.
 
-The following documented features are **not implemented yet**: native menus, New/Open/Save/Save As, unsaved-change prompts, dynamic window title from the active document, startup file paths and drag-and-drop, tabs, encoding/EOL detection and file serialization, Find/Replace, zoom, word wrap, configurable/selectable themes, and preferences. The window and `EDIT` control are not yet connected to `AppState` or file operations.
+The following documented features are **not implemented yet**: startup file paths and drag-and-drop, tabs or multiple visible documents, UTF-16 decoding and general encoding/EOL preservation, Find/Replace, Go To Line, zoom, word wrap, configurable/selectable themes, a settings dialog, and persisted preferences. Redo is not available because the classic Win32 `EDIT` control supports undo only. Native menus and scrollbars may remain system-themed/light.
 
 ## Build and validation
 
