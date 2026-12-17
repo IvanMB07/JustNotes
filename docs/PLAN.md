@@ -44,21 +44,22 @@ Priorities are low RAM use, small disk footprint, fast startup, and responsive e
 
 ## Current Rust foundation
 
-The package is named justnotes, edition 2021, and uses windows = 0.58. Cargo.toml currently declares Win32 features including Win32_System_Ole, although no Win32 APIs are used yet; it also declares tempfile, which is not yet used by the current source. Revisit dependencies and feature gates when implementing concrete APIs, removing unused entries where appropriate.
+The package is `justnotes`, edition 2021, and uses `windows = 0.58` with only the Win32 features currently needed by the window/EDIT implementation: `Win32_Foundation`, `Win32_System_LibraryLoader`, `Win32_UI_WindowsAndMessaging`, `Win32_Graphics_Gdi`, and `Win32_UI_Input_KeyboardAndMouse`. The unused `tempfile` dev-dependency and speculative features were removed from the manifest.
 
-The release profile currently sets opt-level = "z", LTO, one codegen unit, stripping, and panic = "abort". These are configuration choices, not validated performance wins. Measure the executable once an executable target exists before making performance claims.
+The release profile sets `opt-level = "z"`, LTO, one codegen unit, stripping, and `panic = "abort"`. These are configuration choices, not validated performance wins. A release executable now exists; measure its size, memory use, and startup behavior before making performance claims.
 
 ## Target structure
 
-Current source files are src/lib.rs, src/document.rs, and src/app.rs. Likely future responsibilities:
+Current source files are `src/lib.rs`, `src/main.rs`, `src/document.rs`, `src/app.rs`, and `src/window.rs`. Likely future responsibilities:
 
-- main.rs: GUI entry point, main window, message loop.
-- app.rs: application state and document coordination.
-- menu.rs: native menus and command routing.
-- file.rs: file I/O, encoding and EOL conversion.
-- find.rs: find/replace integration.
-- settings.rs: user preferences.
-- win32.rs: shared Win32 helpers.
+- `main.rs`: GUI entry point and fatal-error reporting (implemented; delegates to `window.rs`).
+- `window.rs`: Win32 window class, main window, message loop, EDIT control and handle lifecycle (implemented for the Phase 1 surface).
+- `app.rs`: application state and document coordination.
+- `menu.rs`: native menus and command routing.
+- `file.rs`: file I/O, encoding and EOL conversion.
+- `find.rs`: find/replace integration.
+- `settings.rs`: user preferences.
+- `win32.rs`: shared Win32 helpers when a concrete shared need exists.
 
 Introduce modules when a concrete responsibility exists; do not create empty placeholders.
 
@@ -159,6 +160,24 @@ Prioritize deterministic tests for document-state transitions, path/title deriva
 - Open multiple files and switch tabs.
 - Drag and drop a file.
 - Resize, minimize, restore, and close the window.
+
+### Phase 1 window smoke checks (17 December 2026)
+
+Executed locally against `target/release/justnotes.exe` using Win32 API checks (not part of CI):
+
+- Main window is visible with class `JustNotesMainWindow` and title `JustNotes`, created as a resizable `WS_OVERLAPPEDWINDOW` window.
+- Child `EDIT` exists with `WS_CHILD`, `WS_VISIBLE`, `WS_VSCROLL`, `ES_MULTILINE`, `ES_AUTOVSCROLL`, and `ES_WANTRETURN`.
+- `EDIT` fills the client area initially and after resizing the main window to 1000x700.
+- `EDIT` accepts and returns Unicode text (accented characters and emoji) via `WM_SETTEXT`/`WM_GETTEXT`.
+- Posting `WM_CLOSE` terminates the process with exit code 0.
+- The release executable uses the Windows GUI PE subsystem.
+
+Pending manual verification (not yet performed):
+
+- Physical keyboard typing, Enter/line breaks, selection, clipboard shortcuts, and mouse caret placement.
+- Visual inspection of window frame, scrollbars, caret, and startup focus.
+- Minimize, maximize, restore, Alt+F4, and repeated launch/close cycles.
+- Clean-machine Windows 10 and Windows 11 x64 compatibility checks.
 
 ### Performance evaluation
 
