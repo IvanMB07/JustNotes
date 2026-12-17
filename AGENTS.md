@@ -2,7 +2,7 @@
 
 ## Project identity
 
-JustNotes is a lightweight, native Windows text editor written in Rust using Win32 APIs.
+JustNotes is a lightweight, native Windows text editor written in Rust using Win32 APIs. Its product goal is a focused alternative to the classic Notepad experience: familiar text editing and file operations, including tabs, without AI, accounts, cloud services, telemetry, or unrelated features.
 
 ## Non-negotiable constraints
 
@@ -12,6 +12,7 @@ JustNotes is a lightweight, native Windows text editor written in Rust using Win
 - Avoid unnecessary dependencies; justify every new runtime dependency.
 - Keep the application as a single native executable unless an approved decision changes this.
 - No AI features, accounts, cloud services, or telemetry.
+- Prioritize low memory use, small binary size, startup time, and responsiveness; treat numeric targets as hypotheses to measure, not promises.
 
 ## Architecture constraints
 
@@ -32,6 +33,22 @@ JustNotes is a lightweight, native Windows text editor written in Rust using Win
 - Respect HWND/HMENU/HINSTANCE ownership, callback signatures, message lifetimes, and Win32 threading rules.
 - Never ignore a Win32 failure without an explicit reason.
 
+## Test-driven development (required)
+
+Use the Red-Green-Refactor cycle for each behavior-sized task:
+
+1. **Red:** write the smallest relevant test(s) before implementation; run them and observe the expected failure. Confirm the failure is caused by the missing behavior or assertion, not a broken test, build setup, or unrelated error.
+2. **Green:** implement only what is needed to pass those tests; run the focused tests and then the relevant full test suite.
+3. **Refactor:** improve structure without changing behavior; rerun tests and checks.
+4. Review the diff and report the exact commands and observed outcomes.
+
+Additional rules:
+- Do not write a large speculative test suite for the entire application in advance. Add tests incrementally with each bounded behavior.
+- Prefer unit tests for pure logic (document state, encoding, EOL conversion, path/title derivation) and integration tests for file behavior.
+- Win32 UI behavior that cannot reasonably be exercised in automated tests must have a documented manual test procedure. Do not pretend a unit test validates OS-level behavior.
+- The Red phase is a local development step. Do not commit or push a deliberately failing intermediate state; complete Green and Refactor before publishing a change so CI remains meaningful.
+- Tests must assert observable behavior, not implementation details without a reason.
+
 ## Dependencies and APIs
 
 - Verify the exact API signatures and feature gates for the selected `windows` crate version.
@@ -44,8 +61,8 @@ JustNotes is a lightweight, native Windows text editor written in Rust using Win
 - Work in small, coherent tasks. Do not implement multiple phases in one change.
 - Inspect repository state and relevant docs before editing.
 - For non-trivial work, write a short implementation plan and identify risks before coding.
-- Use tests for pure logic and file-format behavior; use manual verification for OS UI behavior when automation is impractical.
 - Run relevant checks after each change. At minimum, use `cargo fmt --check`, `cargo check`, and relevant tests when a Rust project exists.
+- Run `cargo clippy --all-targets -- -D warnings` when the project is in a state where it can pass.
 - Run `cargo build --release` before declaring a release build successful.
 - Review the complete diff before committing.
 - Never claim a command/test passed unless it was actually executed and its result observed.
@@ -73,7 +90,7 @@ JustNotes is a lightweight, native Windows text editor written in Rust using Win
 At the end of each task, report:
 1. Files changed.
 2. Decisions and assumptions.
-3. Commands/tests actually run and their outcomes.
+3. Commands/tests actually run and their outcomes, including the observed Red failure and Green pass when applicable.
 4. Known limitations or unverified behavior.
 5. Git branch/commit/PR status.
 6. Exact next local commands when relevant.
