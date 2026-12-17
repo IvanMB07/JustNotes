@@ -1,6 +1,21 @@
 //! Document model for JustNotes
 
+use std::num::NonZeroU64;
 use std::path::PathBuf;
+
+/// Stable, opaque identifier for a document registered in `AppState`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DocumentId(NonZeroU64);
+
+impl DocumentId {
+    /// Allocate the next unique document identifier without wrapping.
+    pub(crate) fn allocate(next_id: &mut Option<u64>) -> Option<Self> {
+        let current = (*next_id)?;
+        let id = NonZeroU64::new(current)?;
+        *next_id = current.checked_add(1);
+        Some(Self(id))
+    }
+}
 
 /// Text encoding supported by the editor
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +37,8 @@ pub enum EolFormat {
 /// A document in the editor
 #[derive(Debug)]
 pub struct Document {
+    /// Stable document identifier assigned when registered in `AppState`
+    id: Option<DocumentId>,
     /// Optional file path
     path: Option<PathBuf>,
     /// In-memory text content
@@ -35,9 +52,10 @@ pub struct Document {
 }
 
 impl Document {
-    /// Create a new empty document
+    /// Create a new empty document.
     pub fn new() -> Self {
         Self {
+            id: None,
             path: None,
             content: String::new(),
             modified: false,
@@ -46,9 +64,10 @@ impl Document {
         }
     }
 
-    /// Create a new document with a given path
+    /// Create a new document with a given path.
     pub fn with_path(path: PathBuf) -> Self {
         Self {
+            id: None,
             path: Some(path),
             content: String::new(),
             modified: false,
@@ -60,12 +79,23 @@ impl Document {
     /// Create an unmodified document from loaded file content.
     pub fn from_loaded(path: PathBuf, content: String, encoding: Encoding) -> Self {
         Self {
+            id: None,
             path: Some(path),
             content,
             modified: false,
             encoding,
             eol_format: EolFormat::Crlf,
         }
+    }
+
+    /// Get the document's stable identifier once registered in `AppState`.
+    pub fn id(&self) -> Option<DocumentId> {
+        self.id
+    }
+
+    /// Assign the document's stable identifier from `AppState`.
+    pub(crate) fn set_id(&mut self, id: DocumentId) {
+        self.id = Some(id);
     }
 
     /// Get the document's in-memory text content.
@@ -185,7 +215,8 @@ mod tests {
         use std::os::windows::ffi::OsStringExt;
 
         let name = OsString::from_wide(&[0x0041, 0xD800, 0x002E, 0x0074, 0x0078, 0x0074]);
-        let doc = Document::with_path(PathBuf::from(name));
+        let path = PathBuf::from(name);
+        let doc = Document::with_path(path);
         assert_eq!(doc.title(), "A\u{FFFD}.txt");
     }
 
@@ -270,5 +301,20 @@ mod tests {
         assert_eq!(loaded.window_title(), "document.txt - JustNotes");
         loaded.set_modified(true);
         assert_eq!(loaded.window_title(), "*document.txt - JustNotes");
+    }
+
+    #[test]
+    fn unregistered_documents_have_no_id() {
+        let new_doc = Document::new();
+        let path_doc = Document::with_path(PathBuf::from(r"C:\docs\a.txt"));
+        let loaded_doc = Document::from_loaded(
+            PathBuf::from(r"C:\docs\b.txt"),
+            "hello".to_string(),
+            Encoding::Utf8,
+        );
+
+        assert_eq!(new_doc.id(), None);
+        assert_eq!(path_doc.id(), None);
+        assert_eq!(loaded_doc.id(), None);
     }
 }
