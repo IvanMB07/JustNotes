@@ -1,6 +1,6 @@
 # ADR-0002: Model documents as a collection from day one
 
-- Status: Accepted (document collection and active-document model)
+- Status: Accepted (document collection and active-document model; native handle ownership resolved by ADR-0003)
 - Date: 2026-12-17
 
 ## Context
@@ -15,13 +15,11 @@ The implemented AppState follows this decision: it owns a vector of documents, t
 
 ## Native control association and ownership
 
-The initial design proposed associating each Document with its EDIT control handle. The current Document.edit_handle: Option<isize> is only a placeholder; no native control exists yet.
-
-**Ownership is intentionally unresolved by this ADR.** Before Win32 integration, define whether the UI layer owns EDIT HWND creation/destruction and maintains a document-to-control association, or whether another explicit owner is justified. A raw handle stored in Document must not imply ownership by itself. Update this ADR or add a new ADR once the lifecycle decision is made.
+The initial design proposed associating each `Document` with its EDIT control handle. That provisional field (`Document.edit_handle: Option<isize>`) has been removed. ADR-0003 defines the implemented decision: the Win32 UI layer owns HWND creation/destruction and keeps `Document` Win32-free. Any future document-to-control mapping for tabs belongs in UI-layer state, not in `Document`.
 
 ## Consequences
 
 - File and editing commands are designed around the active Document.
 - The first UI milestone can remain simple while preserving the future tab model.
 - The model's close operation updates application state but does not prompt for unsaved changes or destroy native controls.
-- UI/controller code must coordinate user confirmation and native resource cleanup before removing a document from application state.
+- UI/controller code coordinates user confirmation and native resource cleanup before removing a document from application state; the native ownership model is documented in ADR-0003.

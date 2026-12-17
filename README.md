@@ -24,15 +24,19 @@ The single-digit-MB memory target is an optimization goal to measure, not a guar
 
 ## Current implementation status
 
-The repository foundation and initial Rust core model are implemented:
+The repository now contains a native Win32 GUI executable and the initial Rust core model:
 
-- Cargo package and lockfile.
-- `Document` model with path, modified state, encoding/EOL metadata, and a provisional EDIT-handle placeholder.
+- Cargo package and lockfile (`windows` crate with only the Win32 features currently used).
+- `Document` model with path, modified state, and encoding/EOL metadata; it stores no Win32 handles.
 - `AppState` with a collection of documents and active-document selection/close operations.
-- Unit tests for the document model and application-state transitions.
+- `target/release/justnotes.exe`, a Windows GUI-subsystem executable with:
+  - a resizable native Win32 main window titled `JustNotes`;
+  - a standard Win32 message loop;
+  - a functional multiline native `EDIT` control that fills the client area, resizes with the window, and receives initial focus.
+- Unit tests for the document model, application-state transitions, and UTF-16 conversion helper (26 tests total).
 - GitHub Actions validation on Windows x64.
 
-**The Win32 application has not been implemented yet.** There is currently no `src/main.rs`, main window, message loop, EDIT control, menus, or file-dialog integration. Consequently, `cargo build --release` currently builds the Rust library, not `justnotes.exe`.
+The following documented features are **not implemented yet**: native menus, New/Open/Save/Save As, unsaved-change prompts, dynamic window title from the active document, startup file paths and drag-and-drop, tabs, encoding/EOL detection and file serialization, Find/Replace, zoom, word wrap, and preferences. The window and `EDIT` control are not yet connected to `AppState` or file operations.
 
 ## Build and validation
 
@@ -46,7 +50,13 @@ cargo check
 cargo build --release
 ```
 
-The current release build validates the library. An application executable will be produced only after the Windows GUI entry point is implemented.
+`cargo build --release` produces the GUI executable at `target\release\justnotes.exe`. Start it with:
+
+```powershell
+.\target\release\justnotes.exe
+```
+
+The executable targets Windows x64 with the MSVC toolchain. Windows 10/11 compatibility is a validation target; runtime smoke checks have only been performed on the current development environment so far.
 
 ## Project documentation
 

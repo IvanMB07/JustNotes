@@ -10,18 +10,19 @@ Priorities are low RAM use, small disk footprint, fast startup, and responsive e
 
 | Area | Status | Evidence / limitation |
 |---|---|---|
-| Cargo project foundation | Implemented | Cargo.toml, Cargo.lock, src/lib.rs |
-| Document model | Implemented | src/document.rs; path, modified state, encoding/EOL metadata, provisional EDIT-handle placeholder |
+| Cargo project foundation | Implemented | Cargo.toml, Cargo.lock, src/lib.rs, src/main.rs |
+| Document model | Implemented | src/document.rs; path, modified state, encoding/EOL metadata; no Win32 handles |
 | Application document state | Implemented | src/app.rs; collection, active index, add/select/close operations |
-| Core model tests | Implemented | 24 tests pass locally and in GitHub Actions |
-| Windows x64 CI | Implemented and verified | Formatting, Clippy, tests, check and release build passed in PR #2 |
-| Native Win32 window/message loop | Not started | No src/main.rs |
-| EDIT control, menus, dialogs and file I/O | Not started | No Win32 application behavior |
-| Tabs in the UI | Not started | Model supports multiple documents; no tab control |
+| Core and helper tests | Implemented | 26 tests pass locally (Document, AppState, UTF-16 conversion helper) |
+| Windows x64 CI | Configured; previously verified | PR #2 pipeline passed; the Win32 change awaits validation in its own PR |
+| Native Win32 main window and message loop | **Implemented** | src/main.rs, src/window.rs; class registration, resizable 800x600 window, message loop |
+| Native multiline EDIT editing surface | **Implemented** | src/window.rs; child EDIT fills client area and resizes with window; Unicode text smoke-tested |
+| Native menus, dialogs and file I/O | Not started | Next task: File/Edit/View menus and command routing |
+| Tabs in the UI | Not started | Model supports multiple documents; UI exposes one EDIT control |
 | Encoding/EOL detection and serialization | Not started | Metadata enums exist; no conversion/file implementation |
-| Performance measurements | Not started | No executable or comparable runtime measurements |
+| Performance measurements | Not started | Executable exists; memory, size, startup and responsiveness measurements pending |
 
-**Current build artifact:** cargo build --release builds the library target (libjustnotes.rlib), not justnotes.exe.
+**Current build artifact:** `cargo build --release` builds the library and `target/release/justnotes.exe`, a Windows GUI-subsystem executable.
 
 ## Key architectural decisions
 
@@ -30,7 +31,7 @@ Priorities are low RAM use, small disk footprint, fast startup, and responsive e
 - Target one native executable; no installer initially.
 - The model supports multiple documents from day one: AppState owns Vec<Document> and tracks the active document index.
 - Keep file bytes separate from the EDIT control's in-memory text representation.
-- **Win32 handle ownership is not finalized.** Document.edit_handle: Option<isize> is a placeholder, not a typed HWND or established ownership contract. Resolve this before integrating native controls; consider whether the UI layer should own HWND lifecycle and merely associate a handle with a document.
+- Native HWND ownership is documented in ADR-0003: the Win32 UI layer (`src/window.rs`) owns the main window and EDIT control; `Document` stores no Win32 handle, and any future document-to-control mapping belongs in the UI layer.
 
 ## Performance principles
 
@@ -90,11 +91,11 @@ Each numbered item is a separate, bounded task. Do not implement an entire phase
 
 ### Phase 1 — Core single-window editor
 
-**Status: not started. Next development phase.**
+**Status: items 1–3 completed; next is item 4.**
 
-1. Resolve ownership/lifetime boundary between Document and native EDIT HWNDs before introducing handles into UI code.
-2. Add the Windows GUI executable entry point and create the main native Win32 window with a message loop.
-3. Add a multiline EDIT child control and resize it with the parent.
+1. [x] Resolve ownership/lifetime boundary between Document and native EDIT HWNDs before introducing handles into UI code.
+2. [x] Add the Windows GUI executable entry point and create the main native Win32 window with a message loop.
+3. [x] Add a multiline EDIT child control and resize it with the parent.
 4. Add native File/Edit/View menus and command routing.
 5. Implement New/Open/Save/Save As for the active document.
 6. Add unsaved-change prompts, modified-state tracking, and a dynamic window title.
