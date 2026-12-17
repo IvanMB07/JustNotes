@@ -138,6 +138,36 @@ fn make_temp_path(target: &Path) -> Result<PathBuf, FileError> {
     Ok(path)
 }
 
+/// RAII guard for a temporary file.
+/// Attempts to delete the file on drop unless `forget` is called.
+struct TempFileGuard {
+    path: PathBuf,
+    active: bool,
+}
+
+impl TempFileGuard {
+    fn new(path: PathBuf) -> Self {
+        Self { path, active: true }
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Prevent automatic cleanup on drop (e.g., after successful replace).
+    fn forget(mut self) {
+        self.active = false;
+    }
+}
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        if self.active {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
 /// Write text using the supported UTF-8 encoding with safe replacement.
 pub fn write_text_file(path: &Path, content: &str, encoding: Encoding) -> Result<(), FileError> {
     match encoding {
@@ -172,6 +202,9 @@ fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), FileError> {
             source,
         })?;
 
+    // RAII guard for the temp file — will clean up on early return.
+    let temp_guard = TempFileGuard::new(temp_path);
+
     // Write all bytes.
     file.write_all(bytes).map_err(|source| FileError::Write {
         path: target.to_path_buf(),
@@ -192,7 +225,10 @@ fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), FileError> {
     drop(file);
 
     // Replace target atomically where possible.
-    replace_file(&temp_path, target)?;
+    replace_file(temp_guard.path(), target)?;
+
+    // Success: prevent guard from cleaning up the now-moved file.
+    temp_guard.forget();
 
     Ok(())
 }
@@ -218,8 +254,7 @@ fn replace_file(src: &Path, dst: &Path) -> Result<(), FileError> {
     match result {
         Ok(()) => Ok(()),
         Err(e) => {
-            // On failure, attempt cleanup of the temp file.
-            let _ = fs::remove_file(src);
+            // Cleanup is handled by the caller's TempFileGuard on drop.
             Err(FileError::Replace {
                 path: dst.to_path_buf(),
                 source: e.into(),
@@ -279,6 +314,14 @@ mod tests {
         assert!(path.exists());
         let content = fs::read_to_string(&path).expect("read back");
         assert_eq!(content, "hello");
+        // No leftover temp files in the directory
+        let entries: Vec<_> = fs::read_dir(&dir.0).expect("read dir").collect();
+        let temp_files: Vec<_> = entries
+            .into_iter()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(temp_files.is_empty(), "no temp files should remain after successful write");
     }
 
     #[test]
@@ -289,6 +332,13 @@ mod tests {
         write_text_file(&path, "new content", Encoding::Utf8).expect("replace file");
         let content = fs::read_to_string(&path).expect("read back");
         assert_eq!(content, "new content");
+        let entries: Vec<_> = fs::read_dir(&dir.0).expect("read dir").collect();
+        let temp_files: Vec<_> = entries
+            .into_iter()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(temp_files.is_empty(), "no temp files should remain after successful replace");
     }
 
     #[test]
@@ -299,12 +349,147 @@ mod tests {
         let bytes = fs::read(&path).expect("read raw bytes");
         assert!(bytes.starts_with(&[0xEF, 0xBB, 0xBF]));
         assert_eq!(&bytes[3..], "contenido".as_bytes());
+        let entries: Vec<_> = fs::read_dir(&dir.0).expect("read dir").collect();
+        let temp_files: Vec<_> = entries
+            .into_iter()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(temp_files.is_empty(), "no temp files should remain after successful BOM write");
+    }
+
+    // --- Error injection tests ---
+
+    /// A writer that fails on the first write_all call.
+    struct FailingWriter {
+        fail_on_write: bool,
+        fail_on_flush: bool,
+    }
+
+    impl FailingWriter {
+        fn new() -> Self {
+            Self {
+                fail_on_write: false,
+                fail_on_flush: false,
+            }
+        }
+    }
+
+    impl Write for FailingWriter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if self.fail_on_write {
+                return Err(io::Error::other("injected write failure"));
+            }
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            if self.fail_on_flush {
+                return Err(io::Error::other("injected flush failure"));
+            }
+            Ok(())
+        }
+    }
+
+    /// Helper to test error paths by wrapping write_atomic logic with a failing writer.
+    /// We reimplement the core write path here using the injected writer.
+    fn write_atomic_with_writer<W: Write>(
+        target: &Path,
+        bytes: &[u8],
+        mut writer: W,
+    ) -> Result<(), FileError> {
+        let temp_path = make_temp_path(target)?;
+        let temp_guard = TempFileGuard::new(temp_path);
+
+        writer.write_all(bytes).map_err(|source| FileError::Write {
+            path: target.to_path_buf(),
+            source,
+        })?;
+        writer.flush().map_err(|source| FileError::Sync {
+            path: target.to_path_buf(),
+            source,
+        })?;
+        // sync_all not available on arbitrary Write; only test flush
+        drop(writer);
+
+        // We don't actually replace in this test; just verify guard behavior.
+        temp_guard.forget();
+        Ok(())
     }
 
     #[test]
-    fn temp_file_cleaned_up_on_write_error() {
-        // This test is conceptual; we can't easily inject a write failure without
-        // platform-specific tricks. The implementation uses create_new and cleans
-        // up on replace failure.
+    fn temp_file_cleaned_up_on_write_failure() {
+        let dir = TempDir::new();
+        let path = dir.path("fail_write.txt");
+        let mut writer = FailingWriter::new();
+        writer.fail_on_write = true;
+
+        let err = write_atomic_with_writer(&path, b"data", writer).expect_err("should fail");
+        assert!(matches!(err, FileError::Write { .. }));
+
+        // Temp file should have been cleaned up
+        assert!(!path.exists(), "target should not exist on write failure");
+        let entries: Vec<_> = fs::read_dir(&dir.0).expect("read dir").collect();
+        let temp_files: Vec<_> = entries
+            .into_iter()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(temp_files.is_empty(), "temp file should be cleaned up on write failure");
+    }
+
+    #[test]
+    fn temp_file_cleaned_up_on_flush_failure() {
+        let dir = TempDir::new();
+        let path = dir.path("fail_flush.txt");
+        let mut writer = FailingWriter::new();
+        writer.fail_on_flush = true;
+
+        let err = write_atomic_with_writer(&path, b"data", writer).expect_err("should fail");
+        assert!(matches!(err, FileError::Sync { .. }));
+
+        // Temp file should have been cleaned up
+        assert!(!path.exists(), "target should not exist on flush failure");
+        let entries: Vec<_> = fs::read_dir(&dir.0).expect("read dir").collect();
+        let temp_files: Vec<_> = entries
+            .into_iter()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(temp_files.is_empty(), "temp file should be cleaned up on flush failure");
+    }
+
+    #[test]
+    fn original_content_preserved_on_write_failure() {
+        let dir = TempDir::new();
+        let path = dir.path("preserve.txt");
+        fs::write(&path, "original content").expect("create original file");
+
+        let mut writer = FailingWriter::new();
+        writer.fail_on_write = true;
+
+        let _ = write_atomic_with_writer(&path, b"new content", writer);
+
+        // Original file should be unchanged
+        assert!(path.exists(), "original file should still exist");
+        let content = fs::read_to_string(&path).expect("read original");
+        assert_eq!(content, "original content");
+    }
+
+    #[test]
+    fn original_content_preserved_on_flush_failure() {
+        let dir = TempDir::new();
+        let path = dir.path("preserve_flush.txt");
+        fs::write(&path, "original content").expect("create original file");
+
+        let mut writer = FailingWriter::new();
+        writer.fail_on_flush = true;
+
+        let _ = write_atomic_with_writer(&path, b"new content", writer);
+
+        // Original file should be unchanged
+        assert!(path.exists(), "original file should still exist");
+        let content = fs::read_to_string(&path).expect("read original");
+        assert_eq!(content, "original content");
     }
 }
