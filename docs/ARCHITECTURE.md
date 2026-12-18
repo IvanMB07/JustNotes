@@ -161,6 +161,7 @@ Current behavior:
 - Detect and remove an optional UTF-8 BOM from in-memory text while retaining encoding metadata.
 - Write UTF-8 and restore the BOM when the source document had one.
 - Reject UTF-16 LE/BE BOMs and malformed UTF-8 with explicit errors.
+- The EDIT control needs CRLF breaks. Documents are loaded into it as CRLF (`Document::text_for_edit`); the stored content keeps its original breaks.
 - Detect the dominant line-break style (CRLF, LF or CR) on load. An unmodified document is saved with its stored content unchanged; a modified one is converted to the dominant style. Mixed line breaks are normalized only after the user confirms the save (ADR-0007); cancelling keeps the document open and unchanged.
 
 Phase 3 must define:

@@ -65,6 +65,11 @@ pub fn label(format: EolFormat) -> &'static str {
     }
 }
 
+/// Text in the form the EDIT control needs: every line break as CRLF.
+pub fn to_edit_form(text: &str) -> String {
+    convert(text, EolFormat::Crlf)
+}
+
 /// Convert every line break in `text` (CRLF, LF or CR) to `target`.
 pub fn convert(text: &str, target: EolFormat) -> String {
     // Normalize to LF first. CRLF must be replaced before lone CR, or it would become two breaks.
@@ -179,5 +184,15 @@ mod tests {
         assert_eq!(label(EolFormat::Crlf), "CRLF");
         assert_eq!(label(EolFormat::Lf), "LF");
         assert_eq!(label(EolFormat::Cr), "CR");
+    }
+
+    #[test]
+    fn edit_form_uses_crlf_for_every_break() {
+        assert_eq!(to_edit_form("a\nb\nc"), "a\r\nb\r\nc");
+        assert_eq!(to_edit_form("a\rb\rc"), "a\r\nb\r\nc");
+        assert_eq!(to_edit_form("a\r\nb\nc\rd"), "a\r\nb\r\nc\r\nd");
+        assert_eq!(to_edit_form("a\r\nb"), "a\r\nb");
+        assert_eq!(to_edit_form("no breaks"), "no breaks");
+        assert_eq!(to_edit_form(""), "");
     }
 }

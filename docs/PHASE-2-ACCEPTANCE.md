@@ -64,6 +64,10 @@ For each scenario record Pass / Fail / Not tested and notes.
 | P2-M27 | Same as P2-M25, choose No; then close the tab with Cancel at the unsaved prompt | The document stays open with its changes intact and modified marker set; the file on disk is unchanged. | |
 | P2-M28 | Open A.txt, open B.txt, then Save As from B to A.txt (or Save As from an untitled tab to an open path) | Nothing is written; the tab for A.txt is activated and an explanatory message is shown; B keeps its content and its modified marker. | |
 | P2-M26 | Force a document activation failure (for example, a fault-injected build) | The new document is closed, the previous one is active, and an error is shown. Not reachable by normal use; record as Not tested unless a fault-injected build exists. | |
+| P2-M29 | Open a file with LF breaks only | Each line appears on its own line; no lines are joined. | |
+| P2-M30 | Open a file with CR breaks only | Each line appears on its own line; no lines are joined. | |
+| P2-M31 | Open a file with CRLF, LF and CR breaks (one of each, in that order, four lines) | Four lines are displayed separately. | |
+| P2-M32 | Open an LF file, type a character in the middle, save, compare the file | Only the inserted character differs; all line breaks remain LF. | |
 
 ## Failure handling
 

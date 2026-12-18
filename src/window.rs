@@ -1035,7 +1035,8 @@ fn add_document_tab(hwnd: HWND, hinstance: HINSTANCE, document: Document) -> boo
             return false;
         }
     };
-    if let Err(error) = load_edit_control_text(hwnd, edit, document.content()) {
+    // EDIT needs CRLF breaks; the document keeps its original content for saving.
+    if let Err(error) = load_edit_control_text(hwnd, edit, &document.text_for_edit()) {
         match destroy_unregistered_edit(edit) {
             Ok(()) => dialogs::show_error(hwnd, &error),
             Err(cleanup_error) => {

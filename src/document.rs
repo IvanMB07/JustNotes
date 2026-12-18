@@ -149,6 +149,12 @@ impl Document {
         self.eol_mixed
     }
 
+    /// Text to load into the EDIT control: the stored content with every break as CRLF.
+    /// The stored content itself is not changed.
+    pub fn text_for_edit(&self) -> String {
+        crate::eol::to_edit_form(&self.content)
+    }
+
     /// Text to write to disk on save. `edit_text` is the EDIT control's text.
     ///
     /// Unmodified documents return the content they were loaded with (or last saved with),
@@ -472,5 +478,75 @@ mod tests {
         assert!(!doc.eol_is_mixed());
         assert_eq!(doc.save_plan(), SavePlan::Verbatim);
         assert_eq!(doc.content(), "a\r\nb\r\nc");
+    }
+
+    #[test]
+    fn lf_document_is_loaded_into_edit_with_crlf_breaks() {
+        let doc = Document::from_loaded(
+            PathBuf::from("lf.txt"),
+            "a\nb\nc".to_string(),
+            Encoding::Utf8,
+        );
+        assert_eq!(doc.text_for_edit(), "a\r\nb\r\nc");
+        assert_eq!(doc.content(), "a\nb\nc");
+    }
+
+    #[test]
+    fn cr_document_is_loaded_into_edit_with_crlf_breaks() {
+        let doc = Document::from_loaded(
+            PathBuf::from("cr.txt"),
+            "a\rb\rc".to_string(),
+            Encoding::Utf8,
+        );
+        assert_eq!(doc.text_for_edit(), "a\r\nb\r\nc");
+        assert_eq!(doc.content(), "a\rb\rc");
+    }
+
+    #[test]
+    fn mixed_document_is_loaded_into_edit_with_crlf_breaks() {
+        let doc = Document::from_loaded(
+            PathBuf::from("m.txt"),
+            "a\r\nb\nc\rd".to_string(),
+            Encoding::Utf8,
+        );
+        assert_eq!(doc.text_for_edit(), "a\r\nb\r\nc\r\nd");
+        assert_eq!(doc.content(), "a\r\nb\nc\rd");
+    }
+
+    #[test]
+    fn every_uniform_style_survives_the_edit_round_trip() {
+        for (name, original) in [
+            ("lf.txt", "one\ntwo\n\nthree"),
+            ("cr.txt", "one\rtwo\r\rthree"),
+            ("crlf.txt", "one\r\ntwo\r\n"),
+        ] {
+            let doc =
+                Document::from_loaded(PathBuf::from(name), original.to_string(), Encoding::Utf8);
+            // Loading then reading back from EDIT (CRLF) and converting to the document's style
+            // must reproduce the original file text.
+            let edit_text = doc.text_for_edit();
+            assert_eq!(
+                edit_text,
+                crate::eol::convert(original, EolFormat::Crlf),
+                "{name}: EDIT must receive CRLF breaks"
+            );
+            assert_eq!(
+                crate::eol::convert(&edit_text, doc.eol_format()),
+                original,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn edited_lf_document_saves_with_lf_breaks() {
+        let mut doc = Document::from_loaded(
+            PathBuf::from("lf.txt"),
+            "a\nb\nc".to_string(),
+            Encoding::Utf8,
+        );
+        doc.set_modified(true);
+        // The control returns CRLF; after editing the saved text keeps LF breaks.
+        assert_eq!(doc.text_for_save("a\r\nb\r\nedit"), "a\nb\nedit");
     }
 }

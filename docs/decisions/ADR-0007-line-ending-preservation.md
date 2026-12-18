@@ -5,15 +5,28 @@
 
 ## Context
 
-The EDIT control normalizes every line break in the text it returns (CRLF in practice), so the
-text read from the control does not reflect the bytes of the file. Writing the control text
-therefore rewrites line endings even when the user made no edits, which is a silent conversion.
+The classic multiline EDIT control treats only CRLF as a hard line break. A bare LF or CR is not
+displayed as a new line. Loading a file with LF or CR breaks therefore joins its lines on screen, and
+saving the edited control text would write the joined text (data loss). An earlier version of this
+ADR assumed the control normalized breaks on load; that assumption was wrong and was found by
+manual testing on Windows.
+
+Microsoft documents CRLF as the hard line break ("A hard line break consists of one carriage return
+and a line feed", EM_FMTLINES). The EDIT control's own behaviour for bare LF and CR is confirmed by
+manual testing, not by documentation.
 
 ## Decision
 
+- Two representations are kept apart:
+  - The EDIT control's representation: every break as CRLF. `Document::text_for_edit` produces it
+    when a document is loaded into a control.
+  - The document's content: the text as loaded, with its original breaks. It is what unmodified
+    saves write and what the document's EOL style refers to.
+- Converting to CRLF at load is a temporary representation for the control. It does not change
+  `Document::content`.
 - On load, detect the file's line-break profile in `src/eol.rs`: the dominant break (CRLF, LF or CR)
   and whether more than one style appears. The dominant break is stored in `Document::eol_format`.
-- Keep the content the document was loaded with (or last saved with) in `Document::content`.
+- Keep the content the document was loaded with (or last saved with) in `Document::content`, unconverted.
 - On save, `Document::text_for_save` applies this rule:
   - Unmodified document: write the stored content unchanged. No conversion takes place.
   - Modified document: convert the control text to `eol_format` with `eol::convert`.
