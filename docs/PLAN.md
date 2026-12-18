@@ -2,232 +2,170 @@
 
 ## Product objective
 
-Build a lightweight, native Windows alternative to the classic Notepad workflow: plain-text editing, tabs, standard file operations, search, and modest preferences. Exclude AI, accounts, cloud services, telemetry, and unrelated additions.
+Build a lightweight, native Windows alternative to the classic Notepad workflow: plain-text editing, tabs, standard file operations, search and modest preferences.
 
-Priorities are low RAM use, small disk footprint, fast startup, and responsive editing. Rust provides a native compiled application and dependency control; Rust alone does not prove lower resource use. Compare actual measurements against Windows Notepad under documented, equivalent conditions.
+Constraints:
+- Rust stable, edition 2021, official `windows` crate and native Win32 APIs.
+- Windows x64 initially; Windows 10/11 compatibility is a validation target.
+- No UI framework, web runtime, AI, accounts, cloud services or telemetry.
+- Keep dependencies and background work minimal.
+- Measure binary size, memory, startup and responsiveness; do not infer performance from implementation language.
+- Keep the native multiline EDIT control as the current editing surface unless a documented technical evaluation justifies a change.
 
-## Current progress (17 December 2026)
+## Status snapshot — 18 December 2026
 
-| Area | Status | Evidence / limitation |
+| Area | Status | Notes |
 |---|---|---|
-| Cargo project foundation | Implemented | Cargo.toml, Cargo.lock, src/lib.rs, src/main.rs |
-| Document model | Implemented | src/document.rs; path, modified state, encoding/EOL metadata; no Win32 handles |
-| Application document state | Implemented | src/app.rs; collection, active index, add/select/close operations |
-| Core and helper tests | Implemented | 57 automated tests pass locally (Document, AppState/confirmation, file I/O, commands, dialogs mapping, UTF-16 conversion, word delete, theme palette/COLORREF conversion) |
-| Windows x64 CI | Configured | Windows x64 workflow runs both jobs; see the current PR checks for the latest result |
-| Native Win32 main window and message loop | **Implemented** | src/main.rs, src/window.rs; class registration, resizable window, message loop, accelerator handling, window-state cleanup |
-| Native multiline EDIT editing surface | **Implemented** | src/window.rs; child EDIT fills client area, resizes with window, edits active document state; Unicode smoke-tested |
-| Integrated dark theme | **Implemented** | src/theme.rs; charcoal `#191B20` background, soft white `#ECEEF2` text via `WM_CTLCOLOREDIT`/`WM_CTLCOLORSTATIC`, DWM dark title bar when supported (graceful fallback); fixed theme only |
-| Native menus, dialogs and file I/O | **Implemented** | src/menu.rs, src/dialogs.rs, src/file.rs, src/window.rs: native File/Edit/Help menu bar, Cmd IDs 1001–1014, accelerators, Open/Save As common dialogs, error/about/unsaved prompts, UTF-8 (+optional BOM) read/write, dynamic title, modified tracking, unsaved-change flows; Redo disabled (native EDIT lacks redo) |
-| Tabs in the UI | Not started | Model supports multiple documents; UI exposes one EDIT control |
-| Encoding/EOL detection and serialization | Partially implemented | Strict UTF-8 with optional UTF-8 BOM is read/written; UTF-16 BOMs rejected with a clear error; other encodings and EOL preservation deferred |
-| Performance measurements | Not started | Executable exists; memory, size, startup and responsiveness measurements pending |
+| Rust/Cargo foundation and Windows x64 CI | Implemented | CI workflow exists; check the exact commit's Actions result before claiming a run passed. |
+| Document and application models | Implemented | Win32-free document model; AppState manages multiple documents and active identity. |
+| Native main window and message loop | Implemented | Resizable Win32 window and child controls. |
+| Native editing surface and fixed dark theme | Implemented | Multiline EDIT, charcoal background and soft-white text; DWM title bar is best-effort. |
+| Menus, accelerators, dialogs and file operations | Implemented | UTF-8 and optional UTF-8 BOM; atomic save path. Redo unavailable in classic EDIT. |
+| Multi-document tabs | Implemented in code | SysTabControl32, one EDIT per DocumentId, native + button, per-document save/close handling. Manual desktop acceptance remains pending. |
+| Text encoding and EOL compatibility | Partial | UTF-8 (+ optional BOM) supported. UTF-16 BOMs rejected explicitly; broader support and EOL preservation pending. |
+| Daily-use editing features | Not implemented | Find/Replace, Go To Line, date/time, zoom, word wrap and status bar. |
+| Configurable appearance and preferences | Not implemented | Current dark palette is fixed. |
+| Performance evaluation | Not started | No comparative measurements accepted yet. |
 
-**Current build artifact:** `cargo build --release` builds the library and `target/release/justnotes.exe`, a Windows GUI-subsystem executable.
+## Architecture decisions
 
-## Key architectural decisions
+- Use the native Win32 multiline EDIT control as the initial editor; do not build a text engine from scratch.
+- Use Rust and the official `windows` crate. No egui, iced, Tauri or other UI framework.
+- One native executable; no installer requirement for the current milestone.
+- `AppState` owns the logical document collection and active document identity.
+- `Document` contains no HWND or other Win32 resource.
+- `TabsState` in the UI layer maps DocumentId to EDIT HWND and stores the native tab-control handle. HWND lifetime remains a Win32 UI responsibility.
+- Each open document has its own EDIT control so Windows retains its native selection, caret, scroll and undo state while switching tabs.
+- File bytes and encoding/EOL metadata remain separate from the EDIT control's in-memory text representation.
+- The palette and GDI brush ownership are centralized in `src/theme.rs`.
+- Record material architectural changes as ADRs in `docs/decisions/`.
 
-- Use the native Windows multiline EDIT control as the initial editing surface; do not build a text editor from scratch.
-- Use Rust and the official windows crate. No egui, iced, Tauri, or other UI framework.
-- Target one native executable; no installer initially.
-- The model supports multiple documents from day one: AppState owns Vec<Document> and tracks the active document index.
-- Keep file bytes separate from the EDIT control's in-memory text representation.
-- Native HWND ownership is documented in ADR-0003: the Win32 UI layer (`src/window.rs`) owns the main window and EDIT control; `Document` stores no Win32 handle, and any future document-to-control mapping belongs in the UI layer.
-- Integrated dark theme and GDI resource ownership are documented in ADR-0004: the palette and a single RAII-owned background brush live in `src/theme.rs`; DWM dark title-bar support is best-effort and version-dependent, with native fallback.
-
-## Performance principles
-
-- Minimize runtime dependencies and background work.
-- No telemetry, network access, accounts, or AI integrations.
-- Prefer native controls and Windows APIs.
-- Measure release builds for binary size and runtime comparisons.
-- Record memory conditions (idle/open document, document size, tab count, warm/cold start) and compare with Windows Notepad using the same workload.
-- Treat a single-digit-MB memory objective as aspirational, not a promise.
-
-## Current Rust foundation
-
-The package is `justnotes`, edition 2021, and uses `windows = 0.58` with only the Win32 features currently needed by the implementation: `Win32_Foundation`, `Win32_System_LibraryLoader`, `Win32_UI_WindowsAndMessaging`, `Win32_Graphics_Gdi`, `Win32_Graphics_Dwm`, `Win32_UI_Input_KeyboardAndMouse`, and `Win32_UI_Controls_Dialogs`. The unused `tempfile` dev-dependency and speculative features were removed from the manifest.
-
-The release profile sets `opt-level = "z"`, LTO, one codegen unit, stripping, and `panic = "abort"`. These are configuration choices, not validated performance wins. A release executable now exists; measure its size, memory use, and startup behavior before making performance claims.
-
-## Target structure
-
-Current source files are `src/lib.rs`, `src/main.rs`, `src/document.rs`, `src/app.rs`, `src/theme.rs`, `src/window.rs`, `src/menu.rs`, `src/dialogs.rs`, `src/file.rs`, and `src/win32.rs`. Responsibilities:
-
-- `main.rs`: GUI entry point and fatal-error reporting (implemented; delegates to `window.rs`).
-- `window.rs`: Win32 window class, main window, message loop, EDIT control, UI-owned `WindowState`/`AppState` integration, command routing, title/dirty tracking and handle lifecycle (implemented for the Phase 1 surface).
-- `theme.rs`: fixed dark palette, GDI brush ownership, EDIT coloring and DWM dark title-bar request (implemented).
-- `app.rs`: application state, active-document management, reusable unsaved-change confirmation and document replacement (implemented).
-- `document.rs`: Win32-free document metadata and content model (implemented).
-- `menu.rs`: native menu bar, command identifiers and RAII accelerator table (implemented).
-- `dialogs.rs`: native Open/Save As common dialogs, error/about/unsaved-change message boxes (implemented).
-- `file.rs`: UTF-8 (optional BOM) text reading/writing and encoding errors (implemented; UTF-16 decoding and EOL preservation deferred).
-- `win32.rs`: shared null-terminated UTF-16 helper (implemented).
-- `find.rs`: find/replace integration (planned).
-- `settings.rs`: user preferences (planned).
-
-Introduce modules when a concrete responsibility exists; do not create empty placeholders.
-
-## Development method: TDD
+## Development method
 
 Every behavior-sized task follows Red-Green-Refactor:
 
-1. **Red:** write focused tests first, run them, and inspect the expected failure. Distinguish behavior failures from setup/build failures.
-2. **Green:** implement the minimum code required to pass.
-3. **Refactor:** improve design while keeping tests green.
-4. Run formatting, relevant tests, static checks, and builds; inspect the full diff.
+1. **Red:** write focused tests first and run them. The failure must be caused by the missing behavior/assertion, not by compilation/setup problems.
+2. **Green:** implement the minimum behavior and run focused tests plus the relevant full suite.
+3. **Refactor:** improve structure without changing behavior; rerun tests and checks.
+4. Inspect the complete diff and report exact commands and observed outcomes.
 
-Add tests incrementally, not speculatively for all future features. Keep Red local and uncommitted; publish only passing states. Use automated tests for pure logic and file behavior. For native window/message behavior that cannot be tested reliably in CI, maintain explicit manual test steps.
+Add tests incrementally, not speculatively for all future functionality. Use automated tests for pure logic and file behavior. Native UI behavior that cannot reasonably be automated must have a manual test procedure and an honest result record. Do not publish deliberately failing Red states.
 
 ## Delivery sequence
 
-Each numbered item is a separate, bounded task. Do not implement an entire phase in one change.
-
 ### Phase 0 — Project and quality foundation
 
-**Status: core model and CI foundation implemented.**
-
-- [x] Initialize Cargo project and library crate.
-- [x] Implement the initial Document model.
-- [x] Implement AppState with multi-document collection and active-document transitions.
-- [x] Add focused unit tests for the implemented model.
-- [x] Add Windows x64 GitHub Actions validation.
-- [x] Fix the workflow so documentation and Rust jobs execute.
-- [ ] Reconcile remaining manifest/documentation details as implementation advances (unused dependencies/features, license file, measured release profile).
+**Status: implemented.**
+- [x] Cargo project, library and GUI executable foundation.
+- [x] Document and application state models.
+- [x] Windows x64 GitHub Actions workflow.
+- [x] Repository engineering and documentation conventions.
 
 ### Phase 1 — Core single-window editor
 
-**Status: items 1–6 completed, plus the integrated dark theme extension; next is item 7. The phase is not complete.**
+**Status: core implementation present; some planned startup integration and compatibility work remains.**
+- [x] Native Win32 main window and message loop.
+- [x] Native multiline EDIT control and resizing.
+- [x] Fixed integrated dark editor palette and DWM dark title-bar request.
+- [x] Native File/Edit/Help menus, command routing and accelerators.
+- [x] New/Open/Save/Save As for UTF-8 text files.
+- [x] Unsaved-change prompts and dynamic window title.
+- [ ] Accept a file path at startup.
+- [ ] Support file drag-and-drop.
+- [ ] Perform physical keyboard/focus and clean-machine compatibility checks.
 
-1. [x] Resolve ownership/lifetime boundary between Document and native EDIT HWNDs before introducing handles into UI code.
-2. [x] Add the Windows GUI executable entry point and create the main native Win32 window with a message loop.
-3. [x] Add a multiline EDIT child control and resize it with the parent.
-   - [x] Extend with the fixed integrated dark theme: `#191B20` background, `#ECEEF2` text, native Win32 `EDIT` coloring (`WM_CTLCOLOREDIT`/`WM_CTLCOLORSTATIC`), RAII GDI brush ownership, and DWM dark title bar when supported. No configurable themes or light theme yet.
-4. [x] Add native File/Edit/Help menus and command routing (with keyboard accelerators; Redo disabled because native EDIT lacks redo).
-5. [x] Implement New/Open/Save/Save As for the active document (strict UTF-8, optional UTF-8 BOM; UTF-16 rejected with an explicit error).
-6. [x] Add unsaved-change prompts, modified-state tracking, and a dynamic window title.
-7. [ ] Support opening a path at startup and file drag-and-drop. **(next task)**
+### Phase 2 — Tabs and document lifecycle
 
-Keep the first UI milestone bounded. It may expose one document even though the model supports several.
+**Status: implemented in code; manual desktop acceptance pending.**
 
-### Phase 2 — Tabs and essential document workflow
+- [x] Native SysTabControl32 tab strip.
+- [x] One independent EDIT child control per DocumentId.
+- [x] New tab through Ctrl+N and native + button.
+- [x] Open a file in a new tab.
+- [x] Switch tabs without recreating the EDIT control.
+- [x] Preserve per-document native selection, caret, scroll and undo state by retaining controls.
+- [x] Close tab through Ctrl+W and menu command.
+- [x] Route save and close actions by DocumentId.
+- [x] Save / Don't Save / Cancel for modified tab closure.
+- [x] Sequential unsaved-document resolution during application close.
+- [x] Create a fresh empty tab when the final tab is closed.
+- [x] UI-layer HWND mapping and lifecycle handling.
+- [x] Automated tests for document identity, tab associations, message routing and selected lifecycle helpers.
+- [ ] Execute and record the manual acceptance checklist in `docs/PHASE-2-ACCEPTANCE.md`.
+- [ ] Verify repeated tab creation/closure and resource behavior in a real desktop session.
 
-8. Add native tabs using SysTabControl32, with one EDIT child per document (subject to the handle-ownership decision). Switching tabs shows the corresponding control and hides inactive ones, preserving selection and undo state where Windows supports it.
-9. Add new-tab behavior, close-tab behavior, Ctrl+W, and per-document unsaved-change handling.
-10. Verify document lifecycle, active-document routing, and native-resource cleanup with tests where possible and a documented manual UI checklist.
+### Phase 3 — Text compatibility and daily-use editing
 
-### Phase 3 — Text compatibility and daily-use features
+Implement each item as a separate bounded change. Do not batch the entire phase into one unreviewable patch.
 
-11. Detect UTF-8, UTF-16 LE, and UTF-16 BE BOMs. Without a BOM, assume UTF-8 and define/test a fallback policy for invalid byte sequences.
-12. Normalize line endings for the EDIT control's representation and preserve the original document EOL convention when saving.
-13. Add Find/Replace using native common dialogs and registered notifications.
-14. Add Go To Line, Select All, F5 date/time insertion, and zoom controls.
-15. Add word wrap. Recreating the EDIT control may be necessary; preserve text, selection, and document state during the transition.
-16. Evaluate an optional status bar for line/column, encoding, and EOL.
+1. [ ] UTF-8/UTF-8 BOM and UTF-16 LE/BE detection, decoding and serialization. Define an explicit policy for invalid or ambiguous byte sequences; no silent lossy conversion.
+2. [ ] EOL detection and preservation for CRLF, LF and CR. Define the EDIT control's normalized in-memory representation and test round-trips.
+3. [ ] Find and Replace using native dialogs/notifications where suitable; ensure operations target the correct document and selection.
+4. [ ] Go To Line.
+5. [ ] Select All and F5 date/time insertion (Select All already exists in the current Edit menu; verify and retain rather than duplicate).
+6. [ ] Zoom controls. Evaluate the native EDIT control's font/message behavior and preserve per-document state.
+7. [ ] Optional word wrap. Evaluate whether changing EDIT styles requires control recreation; preserve content, selection, modified state, undo expectations and HWND mapping.
+8. [ ] Evaluate a compact status bar for line/column, encoding and EOL. Implement only if it adds clear value without crowding the editing surface.
 
-### Phase 4 — Modest customization and polish
+Technical gate: before adding functionality the EDIT control may not support adequately, document the limitation and compare the smallest native Win32 alternatives. Do not introduce a UI framework or a heavy editor dependency without explicit product approval and a documented ADR.
 
-17. Add font selection through the native Choose Font dialog.
-18. Add optional configurable theme selection/accent customization. The fixed integrated dark theme and DWM dark title-bar request are implemented in Phase 1; native menus may remain light if dark-mode support adds disproportionate complexity.
-19. Persist settings and window geometry under %APPDATA%\JustNotes\.
-20. Add an application icon, manifest, and Per-Monitor V2 DPI awareness.
-21. Add rounded window corners where supported, with graceful fallback.
+### Phase 4 — Appearance, preferences and Windows integration
 
-## Explicitly out of scope
+**Visual direction must be approved by the product owner before implementation.** Do not invent a visual redesign.
 
-Session auto-restore, spell checking, syntax highlighting, plugins, advanced printing, Fluent/Mica styling, accounts, cloud synchronization, AI features, and background telemetry.
+1. [ ] Define and approve the visual brief: layout, tab strip, menus/toolbars, typography, palette, spacing, iconography and interaction states.
+2. [ ] Font selection through the native Choose Font dialog, with safe ownership/lifetime of HFONT and per-document/application behavior defined.
+3. [ ] Configurable theme and accent selection. Keep the existing dark palette as the baseline unless the approved brief changes it.
+4. [ ] Persist preferences and window geometry under `%APPDATA%\JustNotes\`; define defaults, versioning, malformed-file behavior and atomic writes.
+5. [ ] Application icon and Windows manifest.
+6. [ ] Per-Monitor V2 DPI awareness and layout verification at multiple scale factors.
+7. [ ] Rounded corners only where supported, with graceful fallback and no custom window-frame rewrite unless approved.
+8. [ ] Verify contrast, keyboard focus, high-DPI rendering, native dialogs, menus and fallback behavior.
+
+### Final quality and release readiness
+
+- [ ] Complete Phase 2 manual acceptance.
+- [ ] Complete all approved Phase 3 and Phase 4 requirements.
+- [ ] Run formatting, Clippy, tests, check and release build on Windows x64.
+- [ ] Verify the exact final commit's CI status.
+- [ ] Test clean launch and core file flows on a clean Windows environment.
+- [ ] Measure executable size, process memory, startup and responsiveness against Windows Notepad under equivalent conditions.
+- [ ] Update documentation and produce a release artifact only after evidence is collected.
 
 ## CI quality gate
 
-GitHub Actions runs on Windows x64 for pushes and pull requests to main and develop:
+The Windows x64 workflow is expected to run:
+- `cargo fmt --all -- --check`
+- `cargo clippy --all-targets -- -D warnings`
+- `cargo test --all-targets`
+- `cargo check`
+- `cargo build --release`
 
-- cargo fmt --all -- --check
-- cargo clippy --all-targets -- -D warnings
-- cargo test --all-targets
-- cargo check
-- cargo build --release
+Never infer that CI passed from workflow configuration alone. Check the run associated with the exact commit.
 
-A separate documentation job checks required repository documents. Both jobs were observed passing in the PR #2 validation run after removal of the unsupported job-level hashFiles() condition.
+## Performance methodology
 
-## Verification strategy
+Compare release JustNotes and Windows Notepad under the same Windows version and equivalent conditions. Record:
+- executable size;
+- process memory (including private bytes/private working set where available);
+- cold and warm startup observations;
+- idle state with one document;
+- representative document sizes;
+- increasing open-tab counts;
+- responsiveness during load, edit, switch and save.
 
-### Automated tests
+Repeat measurements and publish methodology and raw observations. Treat single-digit-MB memory use as an aspirational target, not a promise.
 
-Prioritize deterministic tests for document-state transitions, path/title derivation, encoding detection/serialization, EOL conversion, and file operations. Test behavior, including error cases. Do not claim these tests validate native UI interactions.
+## Manual test corpus
 
-### Manual Windows test corpus
-
-- Empty file.
+- Empty document and empty file.
 - Accented characters and emoji.
-- UTF-16 file.
-- LF-only file from Linux.
+- UTF-8 with and without BOM.
+- UTF-16 LE/BE fixtures (currently expected to show explicit unsupported-encoding errors until Phase 3).
+- LF, CRLF and CR fixtures.
 - Representative large text file.
-- Close with unsaved changes.
-- Open multiple files and switch tabs.
-- Drag and drop a file.
-- Resize, minimize, restore, and close the window.
-
-### Phase 1 window smoke checks (17 December 2026)
-
-Executed locally against `target/release/justnotes.exe` using Win32 API checks (not part of CI):
-
-- Main window is visible with class `JustNotesMainWindow` and title `JustNotes`, created as a resizable `WS_OVERLAPPEDWINDOW` window.
-- Child `EDIT` exists with `WS_CHILD`, `WS_VISIBLE`, `WS_VSCROLL`, `ES_MULTILINE`, `ES_AUTOVSCROLL`, and `ES_WANTRETURN`.
-- `EDIT` fills the client area initially and after resizing the main window.
-- `EDIT` accepts and returns Unicode text (accented characters and emoji) via `WM_SETTEXT`/`WM_GETTEXT`, and accepts character input via `WM_CHAR`.
-- Posting `WM_CLOSE` terminates the process with exit code 0.
-- The release executable uses the Windows GUI PE subsystem.
-
-### Phase 1 dark theme checks (17 December 2026)
-
-Executed locally against `target/release/justnotes.exe` with Win32 API checks and screen captures (not part of CI; one Windows 11 development environment):
-
-- Captured EDIT background is `#191B20`; rendered text pixels are `#ECEEF2`; no large white background region was present in the captured window.
-- Text selection uses the native system highlight colors (observed `#0078D4` highlight with `#FFFFFF` selected text) and remains legible.
-- The native caret is owned by the `EDIT` control and visibly rendered over the dark background.
-- `DwmGetWindowAttribute` reported `DWMWA_USE_IMMERSIVE_DARK_MODE` as active; the native dark title bar and native caption buttons appeared in the capture.
-- `WM_SIZE` resizing, minimize/maximize/restore, and Unicode text continued to work; the EDIT control still filled the client area.
-- `GetGuiResources` reported the same GDI object count before and after repeated resize/repaint cycles.
-- `WM_CLOSE` exited with code 0; release PE subsystem remained Windows GUI (2).
-
-### Phase 1 file, menu and dialog smoke checks (17 December 2026)
-
-Executed locally against `target/release/justnotes.exe` using Win32 control/message automation (not part of CI; one Windows 11 development environment; 43 assertions passed):
-
-- Initial window title was `Untitled - JustNotes` with an empty themed `EDIT` and a native menu bar with top-level `&File`, `&Edit`, `&Help` (6/8/1 items respectively); Redo was grayed/disabled.
-- Menu/accelerator commands were dispatched with `WM_COMMAND` notification codes 0 (menu) and 1 (accelerator); typing marked the title `*Untitled - JustNotes`, and Ctrl+Delete removed the next word while Ctrl+Backspace removed the previous word; Select All selected the full text.
-- Save As opened the native dialog, wrote UTF-8 bytes, cleared the native modify flag and updated the title to the file name; Save on the existing path rewrote the file without prompting.
-- Unsaved-change prompts appeared for New, Open, Exit and window close; Cancel kept content and modified state, Don't Save discarded edits, and Save continued only after a successful Save As. Cancelling Save As during a prompt aborted the pending action.
-- Open loaded UTF-8 text with accents/emoji; invalid UTF-8 and UTF-16 LE BOM files produced explicit error dialogs and left the current document/title unchanged; a UTF-8 BOM file round-tripped with its BOM preserved.
-- Saving to a read-only file produced a save error, left the file unchanged, and kept the modified title and editor content.
-- Synthetic key messages routed through `TranslateAcceleratorW` were observed to open Save As (Ctrl+S), open the unsaved prompt on New (Ctrl+N), and delete the previous word (Ctrl+Backspace).
-
-Pending manual verification for this milestone:
-
-- Physical keyboard typing/shortcut combinations and visual inspection of native menus, dialogs, message boxes, and focus/caret behavior on a real desktop session.
-- Clean-machine Windows 10/11 x64 checks, alternate DPI/scaling, and dark-menu/scrollbar appearance under different Windows themes.
-- Large-file behavior, permission-denied/missing-file dialogs chosen interactively, and final UTF-16/legacy encoding policy.
-
-Pending manual/version verification (not yet performed):
-
-- Physical keyboard typing, selection/clipboard shortcuts, mouse caret placement, and visual inspection on a real display.
-- Windows 10 (including the attribute-19 title-bar fallback) and clean-machine Windows 10/11 x64 checks; dark title-bar support is version-dependent and not guaranteed.
-- Subjective visual review of native light scrollbars on configurations where they remain system-themed, and of selection contrast under other Windows accent/theme settings.
-
-Pending manual verification from the earlier Win32 surface (not yet performed):
-
-- Physical keyboard typing, Enter/line breaks, selection, clipboard shortcuts, and mouse caret placement.
-- Visual inspection of window frame, scrollbars, caret, and startup focus.
-- Minimize, maximize, restore, Alt+F4, and repeated launch/close cycles.
-- Clean-machine Windows 10 and Windows 11 x64 compatibility checks.
-
-### Performance evaluation
-
-Compare release JustNotes and Windows Notepad under the same Windows version and equivalent conditions. Record executable size, process memory (including private bytes/private working set where available), startup behavior, document size, and number of open documents. Repeat measurements and report methodology. No numeric performance claim is accepted without measurements.
-
-## Known technical risks
-
-- Win32 API signatures and feature gates depend on the selected windows crate version.
-- The native EDIT control has limits and behavior that must be validated against intended document sizes and features.
-- Native message handling, tab/document lifecycle, encoding conversion, and dark-mode behavior require careful testing.
-- Windows UI automation may not be practical for every interaction; document manual validation honestly.
+- Read-only path, missing path and permission-denied save.
+- Multiple modified and unmodified tabs.
+- Repeated create/switch/close cycles.
+- Window resize, minimize, maximize, restore and close.
+- Windows 10/11 and multiple display scaling settings.

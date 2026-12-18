@@ -2,7 +2,7 @@
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    VK_A, VK_BACK, VK_C, VK_DELETE, VK_N, VK_O, VK_S, VK_V, VK_X, VK_Y, VK_Z,
+    VK_A, VK_BACK, VK_C, VK_DELETE, VK_N, VK_O, VK_S, VK_V, VK_W, VK_X, VK_Y, VK_Z,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateAcceleratorTableW, CreateMenu, CreatePopupMenu, DestroyAcceleratorTable,
@@ -17,6 +17,7 @@ pub enum Command {
     Open,
     Save,
     SaveAs,
+    CloseTab,
     Exit,
     Undo,
     Redo,
@@ -31,11 +32,12 @@ pub enum Command {
 
 impl Command {
     /// All commands in stable order.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::New,
         Self::Open,
         Self::Save,
         Self::SaveAs,
+        Self::CloseTab,
         Self::Exit,
         Self::Undo,
         Self::Redo,
@@ -55,16 +57,17 @@ impl Command {
             Self::Open => 1002,
             Self::Save => 1003,
             Self::SaveAs => 1004,
-            Self::Exit => 1005,
-            Self::Undo => 1006,
-            Self::Redo => 1007,
-            Self::Cut => 1008,
-            Self::Copy => 1009,
-            Self::Paste => 1010,
-            Self::SelectAll => 1011,
-            Self::DeleteNextWord => 1012,
-            Self::DeletePreviousWord => 1013,
-            Self::About => 1014,
+            Self::CloseTab => 1005,
+            Self::Exit => 1006,
+            Self::Undo => 1007,
+            Self::Redo => 1008,
+            Self::Cut => 1009,
+            Self::Copy => 1010,
+            Self::Paste => 1011,
+            Self::SelectAll => 1012,
+            Self::DeleteNextWord => 1013,
+            Self::DeletePreviousWord => 1014,
+            Self::About => 1015,
         }
     }
 
@@ -82,10 +85,11 @@ enum MenuItem {
 }
 
 const FILE_ITEMS: &[MenuItem] = &[
-    MenuItem::Command(Command::New, w!("&New\tCtrl+N")),
+    MenuItem::Command(Command::New, w!("New &Tab\tCtrl+N")),
     MenuItem::Command(Command::Open, w!("&Open...\tCtrl+O")),
     MenuItem::Command(Command::Save, w!("&Save\tCtrl+S")),
     MenuItem::Command(Command::SaveAs, w!("Save &As...\tCtrl+Shift+S")),
+    MenuItem::Command(Command::CloseTab, w!("&Close Tab\tCtrl+W")),
     MenuItem::Separator,
     MenuItem::Command(Command::Exit, w!("E&xit")),
 ];
@@ -139,6 +143,11 @@ const ACCELERATOR_SPECS: &[AcceleratorSpec] = &[
         command: Command::SaveAs,
         flags: CTRL_SHIFT,
         key: VK_S.0,
+    },
+    AcceleratorSpec {
+        command: Command::CloseTab,
+        flags: CTRL,
+        key: VK_W.0,
     },
     AcceleratorSpec {
         command: Command::Undo,
@@ -326,6 +335,7 @@ mod tests {
             Command::Open,
             Command::Save,
             Command::SaveAs,
+            Command::CloseTab,
             Command::Undo,
             Command::Redo,
             Command::Cut,

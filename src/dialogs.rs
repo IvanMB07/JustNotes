@@ -13,8 +13,8 @@ use windows::Win32::UI::Controls::Dialogs::{
     OPEN_FILENAME_FLAGS,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    MessageBoxW, IDNO, IDYES, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK,
-    MB_YESNOCANCEL, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE,
+    MessageBoxW, IDNO, IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION,
+    MB_OK, MB_YESNO, MB_YESNOCANCEL, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE,
 };
 
 use crate::app::SaveChoice;
@@ -69,6 +69,25 @@ pub fn ask_save_changes(owner: HWND, document_name: &str) -> SaveChoice {
     // and `APP_TITLE` is a static literal. MessageBoxW does not retain the pointers.
     let result = unsafe { MessageBoxW(owner, PCWSTR(text.as_ptr()), APP_TITLE, style) };
     save_choice_from_result(result)
+}
+
+/// Ask before normalizing mixed line breaks to `eol_label` on save. The default button is No.
+/// Returns `true` only when the user confirms.
+pub fn confirm_eol_normalization(owner: HWND, eol_label: &str) -> bool {
+    let message = format!(
+        "This document has mixed line endings. Saving will convert all of them to {eol_label}. Continue?"
+    );
+    let text = to_wide_null(&message);
+    let style = MESSAGEBOX_STYLE(MB_YESNO.0 | MB_ICONQUESTION.0 | MB_DEFBUTTON2.0);
+    // SAFETY: `owner` is the live main window; `text` is a live null-terminated UTF-16 buffer
+    // and `APP_TITLE` is a static literal. MessageBoxW does not retain the pointers.
+    let result = unsafe { MessageBoxW(owner, PCWSTR(text.as_ptr()), APP_TITLE, style) };
+    eol_confirmation_from_result(result)
+}
+
+/// Only an explicit Yes confirms the normalization; any other result cancels the save.
+fn eol_confirmation_from_result(result: MESSAGEBOX_RESULT) -> bool {
+    result == IDYES
 }
 
 /// Convert a MessageBox result into the unsaved-changes decision.
@@ -163,9 +182,17 @@ fn choose_file(owner: HWND, save: bool) -> Result<Option<PathBuf>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::save_choice_from_result;
+    use super::{eol_confirmation_from_result, save_choice_from_result};
     use crate::app::SaveChoice;
     use windows::Win32::UI::WindowsAndMessaging::{IDCANCEL, IDNO, IDYES, MESSAGEBOX_RESULT};
+
+    #[test]
+    fn eol_confirmation_requires_an_explicit_yes() {
+        assert!(eol_confirmation_from_result(IDYES));
+        assert!(!eol_confirmation_from_result(IDNO));
+        assert!(!eol_confirmation_from_result(IDCANCEL));
+        assert!(!eol_confirmation_from_result(MESSAGEBOX_RESULT(0)));
+    }
 
     #[test]
     fn save_choice_maps_yes_no_cancel_and_unknown_results() {
