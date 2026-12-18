@@ -56,6 +56,14 @@ For each scenario record Pass / Fail / Not tested and notes.
 | P2-M18 | Repeat create/switch/close cycles | No crash, stale tab, incorrect focus or obvious resource growth. | |
 | P2-M19 | Resize, minimize, maximize and restore with multiple tabs | Tab strip, + button and active EDIT layout remain correct. | |
 | P2-M20 | Use Ctrl+N, Ctrl+O and Ctrl+W plus menu and + button | Keyboard, menu and button paths trigger the same expected commands. | |
+| P2-M21 | Open a file, then open the same file again (also with different letter case in the path) | The existing tab is activated; no second tab is created. | |
+| P2-M22 | Open a LF file, a CRLF file and a CR file; save each without editing; compare bytes with the originals | Bytes are unchanged. | |
+| P2-M23 | Open a LF file, edit it, save | Saved file uses LF line breaks only. | |
+| P2-M24 | Open a file with mixed line breaks, save without editing; compare bytes | Bytes are unchanged. | |
+| P2-M25 | Open a file with mixed line breaks, edit it, save | A confirmation names the target line-break style; the default button is No. Choosing No or closing the prompt writes nothing. Choosing Yes normalizes to the dominant style. | |
+| P2-M27 | Same as P2-M25, choose No; then close the tab with Cancel at the unsaved prompt | The document stays open with its changes intact and modified marker set; the file on disk is unchanged. | |
+| P2-M28 | Open A.txt, open B.txt, then Save As from B to A.txt (or Save As from an untitled tab to an open path) | Nothing is written; the tab for A.txt is activated and an explanatory message is shown; B keeps its content and its modified marker. | |
+| P2-M26 | Force a document activation failure (for example, a fault-injected build) | The new document is closed, the previous one is active, and an error is shown. Not reachable by normal use; record as Not tested unless a fault-injected build exists. | |
 
 ## Failure handling
 
@@ -73,3 +81,7 @@ If any scenario fails:
 - [ ] Exact commit's CI result checked.
 - [ ] Known platform limitations documented.
 - [ ] Reviewer/date:
+
+## Known open items (not verified)
+
+- F2-03: whether `TCM_DELETEITEM` sends `TCN_SELCHANGE` while the closed document is still in `AppState`. The Microsoft documentation for `TCM_DELETEITEM` does not state it. Not reproduced; left unchanged. Test by closing the active tab in a 3-tab session and watching focus and content.

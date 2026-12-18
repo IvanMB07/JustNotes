@@ -137,6 +137,9 @@ These invariants should be preserved by all future features and covered by autom
 - Resolve an EN_CHANGE notification to its document using the HWND in the notification's lParam and the TabsState mapping.
 - Save reads text from the EDIT HWND associated with the requested DocumentId. It must not silently save whichever document happens to be active.
 - Switching tabs hides the old EDIT and shows/focuses the target EDIT without recreating it.
+- Opening a path that is already open activates the existing document instead of creating a second one.
+- A file path belongs to at most one open document. Save As to a path open in another tab writes nothing, activates that tab and shows a message.
+- If activating a newly created document fails, its EDIT, tab item and AppState entry are removed and the previous document is restored.
 
 ## Resource ownership and unsafe code
 
@@ -158,6 +161,7 @@ Current behavior:
 - Detect and remove an optional UTF-8 BOM from in-memory text while retaining encoding metadata.
 - Write UTF-8 and restore the BOM when the source document had one.
 - Reject UTF-16 LE/BE BOMs and malformed UTF-8 with explicit errors.
+- Detect the dominant line-break style (CRLF, LF or CR) on load. An unmodified document is saved with its stored content unchanged; a modified one is converted to the dominant style. Mixed line breaks are normalized only after the user confirms the save (ADR-0007); cancelling keeps the document open and unchanged.
 
 Phase 3 must define:
 - UTF-16 LE/BE decoding and serialization.

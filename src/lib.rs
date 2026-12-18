@@ -3,6 +3,7 @@
 pub mod app;
 pub mod dialogs;
 pub mod document;
+pub mod eol;
 pub mod file;
 pub mod menu;
 pub mod tabs;

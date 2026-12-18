@@ -246,7 +246,9 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
     }
 
     let mut app = AppState::new();
-    let doc_id = app.new_document();
+    let doc_id = app
+        .try_new_document()
+        .ok_or_else(|| "document ID space is exhausted".to_string())?;
     let mut tabs = TabsState::new();
     tabs.set_tab_hwnd(tab_hwnd)
         .map_err(|error| format!("failed to register tab control: {error}"))?;
@@ -779,12 +781,57 @@ fn save_document(hwnd: HWND, doc_id: crate::document::DocumentId, save_as: bool)
         },
     };
 
-    let text = match edit_text(edit) {
+    // One open document per file: a path open in another tab is never written from here.
+    if let Some(owner_id) = with_state(hwnd, |state| {
+        state.app.other_document_with_path(&path, doc_id)
+    })
+    .flatten()
+    {
+        let previous_id = with_state(hwnd, |state| state.app.active_id()).flatten();
+        if let Err(error) = activate_document(hwnd, previous_id, owner_id) {
+            dialogs::show_error(hwnd, &error);
+        }
+        dialogs::show_error(
+            hwnd,
+            "That file is already open in another tab. Its tab has been activated; save from there or choose another name.",
+        );
+        return false;
+    }
+
+    // Mixed line breaks are only normalized after the user confirms (ADR-0007).
+    let plan = with_state(hwnd, |state| {
+        state
+            .app
+            .document(doc_id)
+            .map(|document| (document.save_plan(), document.eol_format()))
+    })
+    .flatten();
+    let Some((plan, eol_format)) = plan else {
+        dialogs::show_error(hwnd, "The document could not be found before saving.");
+        return false;
+    };
+    if plan == crate::document::SavePlan::ConfirmNormalization
+        && !dialogs::confirm_eol_normalization(hwnd, crate::eol::label(eol_format))
+    {
+        return false;
+    }
+    let control_text = match edit_text(edit) {
         Ok(text) => text,
         Err(error) => {
             dialogs::show_error(hwnd, &error);
             return false;
         }
+    };
+    // Unmodified documents keep their loaded bytes; modified ones use the document's EOL.
+    let Some(text) = with_state(hwnd, |state| {
+        state
+            .app
+            .document(doc_id)
+            .map(|document| document.text_for_save(&control_text))
+    })
+    .flatten() else {
+        dialogs::show_error(hwnd, "The document could not be found before saving.");
+        return false;
     };
     if let Err(error) = write_text_file(&path, &text, encoding) {
         dialogs::show_error(hwnd, &error.to_string());
@@ -795,7 +842,7 @@ fn save_document(hwnd: HWND, doc_id: crate::document::DocumentId, save_as: bool)
         let Some(document) = state.app.document_mut(doc_id) else {
             return false;
         };
-        document.set_content(text);
+        document.set_saved_content(text);
         document.set_path(path);
         document.set_modified(false);
         true
@@ -1135,24 +1182,38 @@ fn add_document_tab(hwnd: HWND, hinstance: HINSTANCE, document: Document) -> boo
         }
     }
     if let Err(error) = activate_document(hwnd, previous_id, doc_id) {
-        let fallback_id = previous_id.unwrap_or(doc_id);
-        match rebuild_native_tabs(hwnd)
-            .and_then(|()| activate_document(hwnd, Some(fallback_id), fallback_id))
-        {
-            Ok(()) => dialogs::show_error(
-                hwnd,
-                &format!("could not activate the new document; prior selection restored: {error}"),
+        let outcome = match previous_id {
+            Some(previous_id) => roll_back_new_document(hwnd, previous_id, doc_id, edit)
+                .map(|()| "the new document was closed"),
+            // Without a previous document the new one is kept as the only editor.
+            None => rebuild_native_tabs(hwnd)
+                .and_then(|()| activate_document(hwnd, Some(doc_id), doc_id))
+                .map(|()| "the new document remains open"),
+        };
+        let message = match outcome {
+            Ok(effect) => format!("could not activate the new document; {effect}: {error}"),
+            Err(recovery_error) => format!(
+                "could not activate the new document: {error}; recovery failed: {recovery_error}"
             ),
-            Err(recovery_error) => dialogs::show_error(
-                hwnd,
-                &format!(
-                    "could not activate the new document: {error}; recovery failed: {recovery_error}"
-                ),
-            ),
-        }
+        };
+        dialogs::show_error(hwnd, &message);
         return false;
     }
     true
+}
+
+/// Undo a document registration whose activation failed: destroy its EDIT, remove its
+/// association and AppState entry, rebuild the native tabs and restore the previous document.
+fn roll_back_new_document(
+    hwnd: HWND,
+    previous_id: crate::document::DocumentId,
+    doc_id: crate::document::DocumentId,
+    edit: HWND,
+) -> Result<(), String> {
+    destroy_unregistered_edit(edit)?;
+    remove_destroyed_document(hwnd, doc_id, edit)?;
+    rebuild_native_tabs(hwnd)?;
+    activate_document(hwnd, Some(previous_id), previous_id)
 }
 
 fn new_document(hwnd: HWND) {
@@ -1172,6 +1233,14 @@ fn open_document(hwnd: HWND) {
     let Some(path) = choose_file_path(hwnd, false) else {
         return;
     };
+    // A file that is already open is focused instead of opening a second document for it.
+    if let Some(existing_id) = with_state(hwnd, |state| state.app.find_by_path(&path)).flatten() {
+        let previous_id = with_state(hwnd, |state| state.app.active_id()).flatten();
+        if let Err(error) = activate_document(hwnd, previous_id, existing_id) {
+            dialogs::show_error(hwnd, &error);
+        }
+        return;
+    }
     let loaded = match read_text_file(&path) {
         Ok(loaded) => loaded,
         Err(error) => {

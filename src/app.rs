@@ -2,6 +2,7 @@
 
 use crate::document::Document;
 use crate::document::DocumentId;
+use std::path::Path;
 
 /// User decision for a document with unsaved changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +96,36 @@ impl AppState {
         self.documents
             .iter_mut()
             .find(|document| document.id() == Some(doc_id))
+    }
+
+    /// Find the open document whose file path matches `path`.
+    ///
+    /// Comparison ignores ASCII case, as Windows file names do. Untitled documents never match.
+    pub fn find_by_path(&self, path: &Path) -> Option<DocumentId> {
+        let wanted = path.to_string_lossy();
+        self.documents
+            .iter()
+            .find(|document| {
+                document
+                    .path()
+                    .is_some_and(|open| open.to_string_lossy().eq_ignore_ascii_case(&wanted))
+            })
+            .and_then(Document::id)
+    }
+
+    /// Find a document other than `except` whose file path matches `path`.
+    /// Used to keep one open document per file when saving to a chosen path.
+    pub fn other_document_with_path(&self, path: &Path, except: DocumentId) -> Option<DocumentId> {
+        let wanted = path.to_string_lossy();
+        self.documents
+            .iter()
+            .filter(|document| document.id() != Some(except))
+            .find(|document| {
+                document
+                    .path()
+                    .is_some_and(|open| open.to_string_lossy().eq_ignore_ascii_case(&wanted))
+            })
+            .and_then(Document::id)
     }
 
     /// Try to add an existing document and make it active, returning `None` if IDs are exhausted.
@@ -880,5 +911,78 @@ mod tests {
         assert_eq!(state.active_id(), Some(id_a));
         assert_eq!(state.active_document().and_then(Document::id), Some(id_a));
         assert_invariants(&state);
+    }
+
+    #[test]
+    fn find_by_path_returns_the_open_document_ignoring_ascii_case() {
+        let mut state = AppState::new();
+        let id_a = state.add_document(Document::with_path(PathBuf::from("notes.txt")));
+        let id_b = state.add_document(Document::with_path(PathBuf::from("other.txt")));
+
+        assert_eq!(state.find_by_path(Path::new("notes.txt")), Some(id_a));
+        assert_eq!(state.find_by_path(Path::new("NOTES.TXT")), Some(id_a));
+        assert_eq!(state.find_by_path(Path::new("other.txt")), Some(id_b));
+    }
+
+    #[test]
+    fn find_by_path_ignores_untitled_documents_and_unknown_paths() {
+        let mut state = AppState::new();
+        state.new_document();
+        assert_eq!(state.find_by_path(Path::new("untitled.txt")), None);
+
+        state.add_document(Document::with_path(PathBuf::from("notes.txt")));
+        assert_eq!(state.find_by_path(Path::new("notes-copy.txt")), None);
+    }
+
+    #[test]
+    fn find_by_path_forgets_documents_once_closed() {
+        let mut state = AppState::new();
+        let id = state.add_document(Document::with_path(PathBuf::from("notes.txt")));
+        assert_eq!(state.find_by_path(Path::new("notes.txt")), Some(id));
+
+        state.close_by_id(id);
+        assert_eq!(state.find_by_path(Path::new("notes.txt")), None);
+    }
+
+    #[test]
+    fn rolling_back_an_active_staged_document_restores_the_previous_active_document() {
+        // Regression guard for F2-02: the rollback path closes the staged document by id.
+        let mut state = AppState::new();
+        let previous = state.add_document(doc_named("previous.txt"));
+        let staged = state
+            .try_add_document_with_registration(doc_named("staged.txt"), |_| Ok::<(), ()>(()))
+            .expect("registration should succeed")
+            .expect("document ID allocation should succeed");
+        assert!(state.set_active(staged));
+
+        assert!(state.close_by_id(staged).is_some());
+        assert_eq!(state.active_id(), Some(previous));
+        assert_eq!(state.len(), 1);
+        assert_invariants(&state);
+    }
+
+    #[test]
+    fn other_document_with_path_excludes_the_saving_document() {
+        let mut state = AppState::new();
+        let saving = state.add_document(Document::with_path(PathBuf::from("draft.txt")));
+        let other = state.add_document(Document::with_path(PathBuf::from("notes.txt")));
+
+        assert_eq!(
+            state.other_document_with_path(Path::new("notes.txt"), saving),
+            Some(other)
+        );
+        assert_eq!(
+            state.other_document_with_path(Path::new("NOTES.TXT"), saving),
+            Some(other)
+        );
+        // A document may keep its own path.
+        assert_eq!(
+            state.other_document_with_path(Path::new("draft.txt"), saving),
+            None
+        );
+        assert_eq!(
+            state.other_document_with_path(Path::new("free.txt"), saving),
+            None
+        );
     }
 }

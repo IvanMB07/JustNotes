@@ -49,6 +49,19 @@ pub struct Document {
     encoding: Encoding,
     /// End-of-line format
     eol_format: EolFormat,
+    /// Whether the loaded or last saved content mixed line-break styles
+    eol_mixed: bool,
+}
+
+/// What a save must do with the document's line endings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SavePlan {
+    /// Unmodified: write the stored content unchanged.
+    Verbatim,
+    /// Modified with one line-break style: convert to the document's style.
+    Converted,
+    /// Modified with mixed styles: the user must confirm the normalization first.
+    ConfirmNormalization,
 }
 
 impl Document {
@@ -61,6 +74,7 @@ impl Document {
             modified: false,
             encoding: Encoding::Utf8,
             eol_format: EolFormat::Crlf,
+            eol_mixed: false,
         }
     }
 
@@ -73,18 +87,21 @@ impl Document {
             modified: false,
             encoding: Encoding::Utf8,
             eol_format: EolFormat::Crlf,
+            eol_mixed: false,
         }
     }
 
     /// Create an unmodified document from loaded file content.
     pub fn from_loaded(path: PathBuf, content: String, encoding: Encoding) -> Self {
+        let profile = crate::eol::detect(&content);
         Self {
             id: None,
             path: Some(path),
             content,
             modified: false,
             encoding,
-            eol_format: EolFormat::Crlf,
+            eol_format: profile.map_or(EolFormat::Crlf, |p| p.dominant),
+            eol_mixed: profile.is_some_and(|p| p.mixed),
         }
     }
 
@@ -106,6 +123,43 @@ impl Document {
     /// Replace the document's in-memory text content.
     pub fn set_content(&mut self, content: String) {
         self.content = content;
+    }
+
+    /// Decide how a save must treat line endings.
+    pub fn save_plan(&self) -> SavePlan {
+        if !self.modified {
+            SavePlan::Verbatim
+        } else if self.eol_mixed {
+            SavePlan::ConfirmNormalization
+        } else {
+            SavePlan::Converted
+        }
+    }
+
+    /// Record `text` as the content written to disk and mark the document saved.
+    /// Recomputes the mixed-EOL flag from the written text.
+    pub fn set_saved_content(&mut self, text: String) {
+        self.eol_mixed = crate::eol::detect(&text).is_some_and(|p| p.mixed);
+        self.content = text;
+        self.modified = false;
+    }
+
+    /// Whether the document's line breaks were mixed when loaded or last saved.
+    pub fn eol_is_mixed(&self) -> bool {
+        self.eol_mixed
+    }
+
+    /// Text to write to disk on save. `edit_text` is the EDIT control's text.
+    ///
+    /// Unmodified documents return the content they were loaded with (or last saved with),
+    /// so saving without edits does not alter the file. Modified documents convert the
+    /// control text to the document's EOL convention.
+    pub fn text_for_save(&self, edit_text: &str) -> String {
+        if self.modified {
+            crate::eol::convert(edit_text, self.eol_format)
+        } else {
+            self.content.clone()
+        }
     }
 
     /// Get the window title for this document, including its modified marker.
@@ -316,5 +370,107 @@ mod tests {
         assert_eq!(new_doc.id(), None);
         assert_eq!(path_doc.id(), None);
         assert_eq!(loaded_doc.id(), None);
+    }
+
+    #[test]
+    fn loaded_document_takes_eol_from_its_content() {
+        let lf = Document::from_loaded(
+            PathBuf::from("lf.txt"),
+            "a\nb\n".to_string(),
+            Encoding::Utf8,
+        );
+        let crlf = Document::from_loaded(
+            PathBuf::from("crlf.txt"),
+            "a\r\nb".to_string(),
+            Encoding::Utf8,
+        );
+        let cr = Document::from_loaded(PathBuf::from("cr.txt"), "a\rb".to_string(), Encoding::Utf8);
+        let none = Document::from_loaded(
+            PathBuf::from("none.txt"),
+            "single".to_string(),
+            Encoding::Utf8,
+        );
+
+        assert_eq!(lf.eol_format(), EolFormat::Lf);
+        assert_eq!(crlf.eol_format(), EolFormat::Crlf);
+        assert_eq!(cr.eol_format(), EolFormat::Cr);
+        assert_eq!(none.eol_format(), EolFormat::Crlf);
+    }
+
+    #[test]
+    fn unmodified_save_writes_loaded_content_verbatim_even_when_eol_is_mixed() {
+        let doc = Document::from_loaded(
+            PathBuf::from("mixed.txt"),
+            "a\r\nb\nc".to_string(),
+            Encoding::Utf8,
+        );
+        // The control returns every break as CRLF; the file on disk must not change.
+        assert_eq!(doc.text_for_save("a\r\nb\r\nc"), "a\r\nb\nc");
+    }
+
+    #[test]
+    fn modified_save_converts_control_text_to_the_document_eol() {
+        let mut doc = Document::from_loaded(
+            PathBuf::from("lf.txt"),
+            "a\nb\n".to_string(),
+            Encoding::Utf8,
+        );
+        doc.set_modified(true);
+        assert_eq!(doc.text_for_save("a\r\nb\r\nedit"), "a\nb\nedit");
+    }
+
+    #[test]
+    fn save_plan_depends_on_modification_and_mixed_line_breaks() {
+        let uniform =
+            Document::from_loaded(PathBuf::from("u.txt"), "a\nb".to_string(), Encoding::Utf8);
+        let mixed = Document::from_loaded(
+            PathBuf::from("m.txt"),
+            "a\r\nb\nc".to_string(),
+            Encoding::Utf8,
+        );
+
+        assert_eq!(uniform.save_plan(), SavePlan::Verbatim);
+        assert_eq!(mixed.save_plan(), SavePlan::Verbatim);
+
+        let mut edited_uniform = uniform;
+        edited_uniform.set_modified(true);
+        assert_eq!(edited_uniform.save_plan(), SavePlan::Converted);
+
+        let mut edited_mixed = mixed;
+        edited_mixed.set_modified(true);
+        assert_eq!(edited_mixed.save_plan(), SavePlan::ConfirmNormalization);
+    }
+
+    #[test]
+    fn loaded_document_records_whether_line_breaks_are_mixed() {
+        let mixed = Document::from_loaded(
+            PathBuf::from("m.txt"),
+            "a\r\nb\nc".to_string(),
+            Encoding::Utf8,
+        );
+        let uniform =
+            Document::from_loaded(PathBuf::from("u.txt"), "a\r\nb".to_string(), Encoding::Utf8);
+        assert!(mixed.eol_is_mixed());
+        assert!(!uniform.eol_is_mixed());
+    }
+
+    #[test]
+    fn saving_mixed_content_normalizes_it_and_clears_the_confirmation_need() {
+        let mut doc = Document::from_loaded(
+            PathBuf::from("m.txt"),
+            "a\r\nb\nc".to_string(),
+            Encoding::Utf8,
+        );
+        doc.set_modified(true);
+        assert_eq!(doc.save_plan(), SavePlan::ConfirmNormalization);
+
+        let written = doc.text_for_save("a\r\nb\r\nc");
+        assert_eq!(written, "a\r\nb\r\nc");
+        doc.set_saved_content(written);
+
+        assert!(!doc.is_modified());
+        assert!(!doc.eol_is_mixed());
+        assert_eq!(doc.save_plan(), SavePlan::Verbatim);
+        assert_eq!(doc.content(), "a\r\nb\r\nc");
     }
 }
