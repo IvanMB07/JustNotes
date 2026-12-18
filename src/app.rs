@@ -106,6 +106,27 @@ impl AppState {
         Some(doc_id)
     }
 
+    /// Register a document's UI association before committing it to the document collection.
+    ///
+    /// If `register` fails, the document is not inserted and the active selection is
+    /// unchanged. The allocated ID is intentionally not reused.
+    pub fn try_add_document_with_registration<E>(
+        &mut self,
+        mut document: Document,
+        register: impl FnOnce(DocumentId) -> Result<(), E>,
+    ) -> Result<Option<DocumentId>, E> {
+        let Some(doc_id) = DocumentId::allocate(&mut self.next_id) else {
+            return Ok(None);
+        };
+        document.set_id(doc_id);
+        register(doc_id)?;
+        self.documents.push(document);
+        if self.active_id.is_none() {
+            self.active_id = Some(doc_id);
+        }
+        Ok(Some(doc_id))
+    }
+
     /// Add an existing document and make it active.
     pub fn add_document(&mut self, document: Document) -> DocumentId {
         self.try_add_document(document)
@@ -278,6 +299,52 @@ mod tests {
             state.active_document().map(Document::title),
             Some("c.txt".to_string())
         );
+        assert_invariants(&state);
+    }
+
+    #[test]
+    fn adding_document_without_activation_preserves_previous_active_and_tab_order() {
+        let mut state = AppState::new();
+        let first = state.add_document(doc_named("first.txt"));
+        let second = state
+            .try_add_document_with_registration(doc_named("second.txt"), |_| Ok::<(), ()>(()))
+            .expect("registration should succeed")
+            .expect("document ID allocation should succeed");
+
+        assert_eq!(state.active_id(), Some(first));
+        assert_eq!(titles(&state), vec!["first.txt", "second.txt"]);
+        assert!(state.set_active(second));
+        assert_eq!(state.active_id(), Some(second));
+        assert_invariants(&state);
+    }
+
+    #[test]
+    fn rolling_back_staged_document_keeps_existing_active_document_and_order() {
+        let mut state = AppState::new();
+        let first = state.add_document(doc_named("first.txt"));
+        let second = state
+            .try_add_document_with_registration(doc_named("staged.txt"), |_| Ok::<(), ()>(()))
+            .expect("registration should succeed")
+            .expect("document ID allocation should succeed");
+
+        assert!(state.close_by_id(second).is_some());
+        assert_eq!(titles(&state), vec!["first.txt"]);
+        assert_eq!(state.active_id(), Some(first));
+        assert_invariants(&state);
+    }
+
+    #[test]
+    fn failed_tab_registration_does_not_add_or_activate_document() {
+        let mut state = AppState::new();
+        let active = state.add_document(doc_named("active.txt"));
+
+        let result = state.try_add_document_with_registration(doc_named("not-added.txt"), |_| {
+            Err::<(), _>("tab registration failed")
+        });
+
+        assert_eq!(result, Err("tab registration failed"));
+        assert_eq!(state.active_id(), Some(active));
+        assert_eq!(titles(&state), vec!["active.txt"]);
         assert_invariants(&state);
     }
 

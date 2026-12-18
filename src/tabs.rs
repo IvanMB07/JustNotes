@@ -119,6 +119,13 @@ impl TabsState {
         self.doc_to_edit.get(&doc_id).copied()
     }
 
+    /// Return the document associated with an EDIT control notification handle.
+    pub fn document_for_edit(&self, edit_hwnd: HWND) -> Option<DocumentId> {
+        self.doc_to_edit
+            .iter()
+            .find_map(|(&doc_id, &hwnd)| (hwnd == edit_hwnd).then_some(doc_id))
+    }
+
     /// Return whether `doc_id` currently has an associated `EDIT` handle.
     pub fn contains(&self, doc_id: DocumentId) -> bool {
         self.doc_to_edit.contains_key(&doc_id)
