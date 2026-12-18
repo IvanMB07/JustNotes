@@ -1,60 +1,90 @@
-# JustNotes — Initial Requirements
+# JustNotes — Requirements and Verification Status
 
-This document distinguishes planned requirements from implemented and verified behavior. A requirement is not complete merely because related model metadata or a type exists.
+This document distinguishes implemented code, automated verification and manual desktop acceptance. A requirement is not complete merely because related metadata or a helper exists.
 
 ## Product scope
 
-JustNotes is a lightweight alternative to the classic Windows Notepad workflow: plain-text editing, tabs, standard file operations, search, and modest preferences. It intentionally excludes AI features, accounts, cloud services, telemetry, and unrelated functionality. The target is classic Notepad-style functionality, not full parity with every capability of the current Windows Notepad application.
+JustNotes is a lightweight native Windows plain-text editor focused on the classic Notepad workflow: documents, tabs, standard file operations, search and modest preferences.
+
+Out of scope: AI, accounts, cloud synchronization, telemetry, plugins, syntax highlighting, spell checking, advanced printing and unrelated productivity features.
 
 ## Functional requirements
 
-| ID | Requirement | Planned phase | Current status |
+| ID | Requirement | Phase | Status |
 |---|---|---:|---|
-| FR-01 | Create a new empty document. | 1–2 | **Implemented**: File → New Tab / Ctrl+N creates an additional empty document and native tab without replacing existing documents |
-| FR-02 | Open a text file. | 1 | **Implemented** (automated file tests + local UI smoke): native Open dialog, cancel/error handling, UTF-8 with optional BOM, accented/emoji text; invalid UTF-8 and UTF-16 BOM rejected with explicit dialogs |
-| FR-03 | Save the active document. | 1 | **Implemented** (automated file tests + local UI smoke): writes strict UTF-8 (preserving UTF-8 BOM when present), clears modified state/title, reports write errors without marking saved; untitled Save opens Save As |
-| FR-04 | Save the active document under a new path. | 1 | **Implemented** (local UI smoke): File → Save As / Ctrl+Shift+S; updates path/title only after successful write |
-| FR-05 | Prompt before discarding unsaved changes. | 1 | **Implemented** (local UI smoke): Save / Don't Save / Cancel on New, Open, Exit and window close; Save continues only on success, Cancel aborts |
-| FR-06 | Display the active file name and modified state in the window title. | 1 | **Implemented** (unit + local UI smoke): `Untitled - JustNotes`, `document.txt - JustNotes`, `*document.txt - JustNotes` |
-| FR-07 | Accept a file path at startup and open files via drag-and-drop. | 1 | Not implemented |
-| FR-08 | Open multiple documents and switch between them using tabs. | 2 | **Implemented**: native `SysTabControl32` plus one independently owned `EDIT` control per `DocumentId`; automated model tests pass, native desktop behavior pending manual verification |
-| FR-09 | Close tabs with per-document unsaved-change handling. | 2 | **Implemented**: Close Tab/Ctrl+W and application-close handling use Save / Don't Save / Cancel; automated policy tests pass, native dialog behavior pending manual verification |
-| FR-10 | Detect and preserve supported text encodings. | 3 | **Partially implemented**: UTF-8 and optional UTF-8 BOM read/write round-trip with strict validation; UTF-16 BOMs detected and rejected with an explicit unsupported-encoding dialog; UTF-16 decoding/legacy encodings pending |
-| FR-11 | Preserve line-ending convention when saving. | 3 | EOL enum exists; detection/conversion/preservation not implemented |
-| FR-12 | Find and replace text. | 3 | Not implemented |
-| FR-13 | Provide Go To Line, Select All, and date/time insertion. | 3 | Not implemented |
-| FR-14 | Provide zoom controls. | 3 | Not implemented |
-| FR-15 | Support optional word wrap and status information. | 3 | Not implemented |
-| FR-16 | Allow font and theme customization. | 4 | Fixed integrated dark theme implemented; configurable font/theme selection and light theme not implemented |
-| FR-17 | Persist user preferences. | 4 | Not implemented |
-| FR-18 | Provide a basic settings dialog. | 4 | Not implemented |
+| FR-01 | Create a new empty document in a new tab. | 1–2 | Implemented; automated model coverage. Manual tab interaction pending. |
+| FR-02 | Open a text file. | 1–2 | Implemented for strict UTF-8 with optional BOM; UTF-16 BOM and malformed UTF-8 are explicitly rejected. |
+| FR-03 | Save a document. | 1–2 | Implemented; reads from the EDIT associated with the requested DocumentId and uses safe replacement-based file writing. |
+| FR-04 | Save a document under a new path. | 1–2 | Implemented through the native Save As dialog. |
+| FR-05 | Resolve unsaved changes before destructive actions. | 1–2 | Implemented with Save / Don't Save / Cancel for tab closure and application closure. Manual dialog acceptance pending. |
+| FR-06 | Display active document name and modified state. | 1–2 | Implemented through tab labels and window title. |
+| FR-07 | Accept a file path at startup and support drag-and-drop. | 1 | Not implemented. |
+| FR-08 | Open multiple documents and switch between tabs. | 2 | Implemented in code using SysTabControl32 and one EDIT control per DocumentId; manual desktop acceptance pending. |
+| FR-09 | Preserve per-document editing state across tab switches. | 2 | Implemented by retaining each native EDIT control; selection, caret, scroll and undo behavior require manual confirmation. |
+| FR-10 | Close a tab with per-document unsaved-change handling. | 2 | Implemented: Ctrl+W/menu, Save / Don't Save / Cancel; manual desktop acceptance pending. |
+| FR-11 | Keep at least one editable document open. | 2 | Implemented: closing the last tab creates a fresh empty document. |
+| FR-12 | Detect, decode and preserve supported encodings. | 3 | Partial: UTF-8 and optional BOM supported; UTF-16 BOMs are detected and rejected explicitly. |
+| FR-13 | Preserve CRLF, LF and CR line-ending conventions. | 3 | Not implemented; EOL metadata types do not imply round-trip support. |
+| FR-14 | Find and replace text. | 3 | Not implemented. |
+| FR-15 | Go To Line. | 3 | Not implemented. |
+| FR-16 | Insert current date/time using F5. | 3 | Not implemented. |
+| FR-17 | Provide zoom controls. | 3 | Not implemented. |
+| FR-18 | Support optional word wrap. | 3 | Not implemented. |
+| FR-19 | Evaluate a compact status bar. | 3 | Not implemented; subject to product value and layout review. |
+| FR-20 | Allow font and theme customization. | 4 | Partial: fixed dark editor theme exists; configurable font/theme is not implemented. |
+| FR-21 | Persist user preferences and window geometry. | 4 | Not implemented. |
+| FR-22 | Provide application icon, manifest and DPI awareness. | 4 | Not implemented. |
+| FR-23 | Apply rounded corners where supported. | 4 | Not implemented; optional and platform-dependent. |
 
 ## Non-functional requirements
 
-| ID | Requirement | Verification | Current status |
+| ID | Requirement | Verification | Status |
 |---|---|---|---|
-| NFR-01 | Use native Win32 UI; no UI framework runtime. | Dependency and binary inspection | **Implemented**: Native Win32 main window, EDIT control, native menu bar/accelerators and common dialogs with integrated dark theme and best-effort DWM dark title bar; no UI framework dependency |
-| NFR-02 | Target Windows 10/11 x64. | Build and runtime tests on supported versions | Windows x64 CI builds; local smoke checks on one Windows 11 environment; Windows 10/dark title-bar fallback and broad compatibility not yet verified |
-| NFR-03 | Produce a standalone release executable. | Clean-machine execution test | **Implemented**: Release build produces `target/release/justnotes.exe` and starts locally; clean-machine test pending |
-| NFR-04 | Minimize resource use and executable size; targets are measured, not assumed. | Repeatable comparison against Windows Notepad | Not measured; earlier local smoke check observed stable GDI object count across resize/repaint cycles |
-| NFR-05 | Handle Unicode text, including accented characters and emoji. | Automated and manual test corpus | Unicode title tests; UTF-16 helper tests; file round-trip automated; UI open/save smoke-tested with accents/emoji and UTF-8 BOM; UTF-16/legacy decoding not implemented |
-| NFR-06 | Keep operations responsive for representative text files. | Repeatable manual performance checks | Not measured; full text is read from EDIT only on save, while typing tracks only the native modified flag |
-| NFR-07 | Apply test-driven development to behavior-sized changes. | Review commits/diffs and observe Red-Green-Refactor evidence | Workflow adopted; 61 automated tests; Red-Green observed for file I/O (including safe-save), command IDs, word-delete ranges, dialog result mapping and document/app state; Win32 menu/dialog/file flows covered by local smoke checks |
-| NFR-08 | Keep CI green for every published change. | GitHub Actions on pushes and pull requests | Windows x64 CI configured; check the current PR for the latest run status |
+| NFR-01 | Use native Win32 UI without a UI framework runtime. | Dependency and binary inspection | Implemented in current architecture. |
+| NFR-02 | Target Windows x64, with Windows 10/11 compatibility. | Build and runtime testing across supported versions | Windows x64 build/CI configured; broad OS compatibility not yet demonstrated. |
+| NFR-03 | Produce a standalone GUI executable. | Release build and clean-machine execution | Release build is configured; clean-machine validation pending for the current commit. |
+| NFR-04 | Minimize memory use and executable size. | Repeatable comparison against Windows Notepad | Not measured. Single-digit-MB memory is an aspirational target, not a guarantee. |
+| NFR-05 | Preserve Unicode text correctly. | Automated round-trip tests and manual UI corpus | Accented text and emoji have been smoke-tested in UTF-8; UTF-16 support pending. |
+| NFR-06 | Keep common operations responsive. | Representative file/tab workload | Not measured systematically. |
+| NFR-07 | Use test-driven development. | Review focused Red-Green-Refactor evidence | Required workflow documented; report actual evidence per task. |
+| NFR-08 | Keep published changes validated. | Exact commit's GitHub Actions run | Workflow exists; inspect the run for each exact commit. |
+| NFR-09 | Preserve native resource and handle correctness. | Automated invariants, manual repeated lifecycle tests and code review | Ownership model documented; repeated native UI/resource checks pending. |
 
 ## Implemented visual baseline
 
-The Phase 1 application uses one fixed dark theme: charcoal `#191B20` background, soft white `#ECEEF2` text, and a centrally defined orange accent `#FF7B1D` reserved for future interactive accents. Text selection, the caret, native menu bar, common dialogs and scrollbars remain native Windows behavior; the native title bar uses DWM dark mode when supported and falls back to the system title bar otherwise. Configurable theme selection (FR-16) is still pending.
+The current editor uses a fixed palette:
+- Background: `#191B20`.
+- Text: `#ECEEF2`.
+- Accent: `#FF7B1D`.
 
-## Phase 1 menu and shortcut baseline
+The EDIT surface is dark. DWM dark title-bar mode is requested where supported. Selection colors, caret, common dialogs, menu bar and scrollbars remain native Windows behavior and may use system colors. This is a technical baseline, not the final Phase 4 visual specification.
 
-The native menu bar provides File (New, Open, Save, Save As, Exit), Edit (Undo, Redo, Cut, Copy, Paste, Select All) and Help (About JustNotes with application name and version). Redo is disabled because the classic Win32 `EDIT` control supports only single-level undo. Keyboard accelerators cover Ctrl+N/O/S, Ctrl+Shift+S, Ctrl+Z/Y (Y no-op), Ctrl+X/C/V/A, Ctrl+Delete and Ctrl+Backspace; the latter two use UTF-16-safe word boundaries implemented in `window.rs`. Native menus may remain system-themed/light, and physical keyboard shortcuts and visual dialog rendering still require manual desktop verification.
+## Current command baseline
 
-## Quality and acceptance criteria
+- File: New Tab (Ctrl+N), Open (Ctrl+O), Save (Ctrl+S), Save As (Ctrl+Shift+S), Close Tab (Ctrl+W), Exit.
+- Edit: Undo (Ctrl+Z), Cut (Ctrl+X), Copy (Ctrl+C), Paste (Ctrl+V), Select All (Ctrl+A), Ctrl+Delete and Ctrl+Backspace word deletion.
+- Help: About JustNotes.
+- Redo is disabled because the classic Win32 EDIT control does not provide redo.
 
-- A requirement is accepted only when its behavior is implemented and supported by relevant automated-test, manual-test, or build evidence.
-- For testable logic, tests are written before implementation and the expected Red failure is observed.
-- Keep implementation minimal until tests pass (Green), then refactor with tests remaining green.
-- The Red intermediate state is not committed or pushed; published commits should pass CI.
-- Native UI behavior not covered by automated tests has an explicit manual verification record.
-- Planned requirements must not be described as completed functionality.
+## Phase 2 acceptance boundary
+
+Phase 2 is implemented in code, but the following desktop checks must be completed before claiming full manual acceptance:
+- create multiple tabs and type distinct text;
+- switch repeatedly and verify text, caret, selection, scroll and undo state;
+- open multiple files and verify they appear in separate tabs;
+- save and Save As from active and inactive documents;
+- close unmodified and modified tabs with each prompt choice;
+- close an inactive tab and the final tab;
+- close the application with multiple modified documents, including cancellation and successful saves;
+- repeat create/switch/close cycles and inspect for crashes or resource growth.
+
+See `docs/PHASE-2-ACCEPTANCE.md` for the executable checklist and evidence template.
+
+## Acceptance and evidence rules
+
+- Use **implemented** for behavior present in code.
+- Use **automated verified** only when relevant tests have actually passed on the commit being described.
+- Use **manual verified** only after the desktop scenario has actually been executed.
+- A configured CI workflow is not evidence that a specific commit passed.
+- A type or metadata field is not evidence of full behavior (particularly encoding/EOL support).
+- Keep unverified behavior explicitly marked as pending.

@@ -1,52 +1,55 @@
 # JustNotes
 
-**JustNotes** is a lightweight, native Windows text editor built with Rust and the Win32 API.
+**JustNotes** is a lightweight, native Windows plain-text editor built with Rust and the Win32 API.
 
-The project aims to provide a focused, classic Notepad-like experience with plain-text editing, tabs, file operations, search, and modest customization—without UI frameworks, accounts, cloud services, telemetry, or AI features.
+Its goal is a focused, classic Notepad-like workflow: documents, tabs, file operations, search and modest preferences. It deliberately excludes UI frameworks, accounts, cloud services, telemetry and AI features.
 
-## Project goals
+## Product principles
 
-- Native Win32 interface using the official Rust `windows` crate.
-- Small, self-contained Windows executable.
-- Native Windows multiline `EDIT` control as the editing surface.
-- Multi-document/tab support.
-- Explicit handling of text encodings and line endings.
-- Incremental development with TDD and verifiable changes.
+- Native Windows desktop application; x64 is the initial target.
+- Rust stable (edition 2021) and the official `windows` crate.
+- Native Win32 controls and common dialogs; no egui, iced, Tauri or web runtime.
+- Small dependency footprint, low memory use, fast startup and responsive editing.
+- Performance goals must be measured against equivalent workloads; they are not assumed from the language or architecture.
+- Plain text only. No syntax highlighting, plugins, spell checking or cloud features.
 
-The single-digit-MB memory target is an optimization goal to measure, not a guaranteed result. Rust alone does not establish that the finished application will use fewer resources than Windows Notepad.
+## Current implementation
 
-## Platform and toolchain
+### Completed implementation scope
 
-- Windows x64 (Windows 10/11 compatibility is a target to validate).
-- Rust stable, edition 2021.
-- MSVC toolchain and Windows SDK.
-- Official Rust `windows` crate.
+- Native resizable Win32 main window and message loop.
+- Native multiline `EDIT` control for text editing.
+- Integrated fixed dark editor palette: charcoal `#191B20`, soft white `#ECEEF2`, orange accent `#FF7B1D`.
+- DWM dark title-bar request with graceful system fallback.
+- Native File/Edit/Help menus, keyboard accelerators and common Open/Save As dialogs.
+- New, Open, Save, Save As, Exit, Undo, Cut, Copy, Paste and Select All commands.
+- UTF-8 file read/write, including preservation of an optional UTF-8 BOM; unsupported UTF-16 BOMs and invalid UTF-8 are reported explicitly.
+- Atomic replacement-based save implementation.
+- Multi-document model with opaque `DocumentId` identity.
+- Native `SysTabControl32` tab strip, a separate EDIT child control for each document, and a native new-tab (+) button.
+- Per-document modified state, tab/window titles, tab switching and close flows.
+- Save / Don't Save / Cancel handling for modified documents, including sequential application-close handling.
+- Automated tests for domain logic, file operations, command mapping, tab associations and selected Win32 message-routing helpers.
 
-## Current implementation status
+Phase 2 is implemented in the current `feature/multiple-document-tabs` line. The native UI still requires the manual acceptance checks in [the Phase 2 checklist](docs/PHASE-2-ACCEPTANCE.md). Do not interpret automated tests as proof of all desktop interactions.
 
-The repository now contains a native Win32 GUI executable and the initial Rust core model:
+### Not implemented yet
 
-- Cargo package and lockfile (`windows` crate with only the Win32 features currently used).
-- `Document` model with path, content, modified state, and encoding/EOL metadata; it stores no Win32 handles.
-- `AppState` with a collection of documents, active-document selection/close operations, reusable unsaved-change confirmation, and active-document replacement.
-- `target/release/justnotes.exe`, a Windows GUI-subsystem executable with:
-  - a resizable native Win32 main window with native `SysTabControl32` tabs and dynamic titles (`Untitled - JustNotes`, `document.txt - JustNotes`, `*document.txt - JustNotes` for modified documents);
-  - one native multiline `EDIT` control per document, preserving each control's selection, scroll and undo state while switching tabs;
-  - a standard Win32 message loop and native File/Edit/Help menu bar;
-  - File commands: New Tab, Open, Save, Save As, Close Tab, Exit; Edit commands: Undo, Cut, Copy, Paste, Select All; Help: About JustNotes (name and version);
-  - keyboard shortcuts: Ctrl+N/O/S, Ctrl+Shift+S, Ctrl+W, Ctrl+Z, Ctrl+X/C/V/A, Ctrl+Delete, and Ctrl+Backspace (Redo is disabled because the native EDIT control has no redo);
-  - native Open and Save As dialogs plus Save/Don't Save/Cancel prompts when New, Open, Exit, or closing the window would discard unsaved changes;
-  - strict UTF-8 text file reading/writing with optional UTF-8 BOM preservation; UTF-16 BOM files and invalid UTF-8 are rejected with explicit error dialogs;
-  - an integrated dark theme: charcoal `#191B20` background, soft white `#ECEEF2` text, a native dark title bar through DWM when supported, and native system selection/caret behavior;
-  - a functional multiline native `EDIT` control with dark colors that fills the client area, resizes with the window, and receives initial focus.
-- 76 library/integration tests covering the document/application models, tab HWND associations, file I/O, command IDs, UTF-16 conversion, word-delete ranges, dialog result mapping, and theme palette/COLORREF conversion.
-- GitHub Actions validation on Windows x64.
+- Opening a file path at startup and file drag-and-drop.
+- UTF-16 LE/BE decoding and serialization.
+- Line-ending detection, normalization and preservation.
+- Find and Replace, Go To Line, date/time insertion, zoom and word wrap.
+- Optional status bar.
+- Configurable fonts, themes and accent colors.
+- Persisted preferences and window geometry.
+- Application icon, Windows manifest and Per-Monitor V2 DPI validation.
+- Performance measurements against Windows Notepad.
 
-The following documented features are **not implemented yet**: startup file paths and drag-and-drop, UTF-16 decoding and general encoding/EOL preservation, Find/Replace, Go To Line, zoom, word wrap, configurable/selectable themes, a settings dialog, and persisted preferences. Redo is not available because the classic Win32 `EDIT` control supports undo only. Native menus and scrollbars may remain system-themed/light.
+The classic Win32 `EDIT` control does not provide redo. Redo is intentionally disabled rather than simulated.
 
-## Build and validation
+## Build
 
-From a terminal with the MSVC linker and Windows SDK available:
+Requirements: Windows x64, Rust stable, the MSVC toolchain and Windows SDK.
 
 ```powershell
 cargo fmt --all -- --check
@@ -56,32 +59,27 @@ cargo check
 cargo build --release
 ```
 
-`cargo build --release` produces the GUI executable at `target\release\justnotes.exe`. Start it with:
-
-```powershell
-.\target\release\justnotes.exe
-```
-
-The executable targets Windows x64 with the MSVC toolchain. Windows 10/11 compatibility is a validation target; runtime smoke checks have only been performed on the current development environment so far.
-
-## Project documentation
-
-- [Development plan](docs/PLAN.md)
-- [Architecture overview](docs/ARCHITECTURE.md)
-- [Requirements baseline](docs/REQUIREMENTS.md)
-- [Architecture decisions](docs/decisions/)
-- [Contribution and TDD workflow](CONTRIBUTING.md)
-- [Agent instructions](AGENTS.md)
+The GUI executable is produced at `target\release\justnotes.exe`.
 
 ## Development workflow
 
 - `main`: stable baseline.
 - `develop`: integration branch.
-- Focused `feature/*`, `fix/*`, `refactor/*`, `test/*`, and `docs/*` branches are created from `develop`.
+- Focused `feature/*`, `fix/*`, `refactor/*`, `test/*` and `docs/*` branches.
 - Ordinary work is integrated through pull requests into `develop`.
+- Use Red-Green-Refactor for behavior-sized tasks; publish only passing states.
+- Review the full diff and report only commands and test outcomes that were actually observed.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md) and the [development plan](docs/PLAN.md).
 
-## Scope exclusions
+## Documentation
 
-Session auto-restore, spell checking, syntax highlighting, plugins, advanced printing, Fluent/Mica styling, accounts, cloud synchronization, AI features, and background telemetry are out of scope unless explicitly reconsidered.
+- [Development plan](docs/PLAN.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Requirements and status](docs/REQUIREMENTS.md)
+- [Phase 2 manual acceptance checklist](docs/PHASE-2-ACCEPTANCE.md)
+- [Architecture decision records](docs/decisions/)
+
+## Explicit exclusions
+
+Session auto-restore, spell checking, syntax highlighting, plugins, advanced printing, Fluent/Mica styling, accounts, cloud synchronization, AI features and background telemetry are outside the current product scope.
