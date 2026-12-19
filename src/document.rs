@@ -349,6 +349,20 @@ mod tests {
     }
 
     #[test]
+    fn font_profile_is_per_document_and_does_not_mark_content_modified() {
+        let mut first = Document::new();
+        let second = Document::new();
+        let font = EditorFont::new("Consolas", 12).unwrap();
+
+        first.set_font(Some(font));
+
+        assert_eq!(first.font(), Some(font));
+        assert_eq!(second.font(), None);
+        assert!(!first.is_modified());
+        assert!(first.content().is_empty());
+    }
+
+    #[test]
     fn new_document_is_utf8_without_bom_with_crlf_breaks() {
         // ADR-0008: new documents are UTF-8 without BOM and use CRLF.
         let doc = Document::new();
