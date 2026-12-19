@@ -1,6 +1,7 @@
 //! JustNotes core library
 
 pub mod app;
+pub mod clock;
 pub mod dialog_template;
 pub mod dialogs;
 pub mod document;
@@ -10,6 +11,7 @@ pub mod file;
 pub mod goto;
 pub mod menu;
 pub mod recent;
+pub mod stamp;
 pub mod tabs;
 pub mod theme;
 pub mod win32;

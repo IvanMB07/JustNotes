@@ -111,6 +111,8 @@ The ordered document collection is the logical tab order. Native tab indices are
 | `src/dialogs.rs` | Native common dialogs, message boxes and the Go to Line prompt |
 | `src/dialog_template.rs` | Pure layout of the in-memory dialog template (ADR-0009) |
 | `src/goto.rs` | Pure Go to Line rules: input parsing, line counting and line starts |
+| `src/stamp.rs` | Pure F5 stamp rules: joining the date and time, reading Win32 format results |
+| `src/clock.rs` | Win32 local date and time in the user's short formats (F5) |
 | `src/recent.rs` | Open Recent history: ordering, limits, text format, load and save (ADR-0010) |
 | `src/menu.rs` | Menus, commands and accelerators |
 | `src/theme.rs` | Palette, brush lifetime and DWM title-bar request |

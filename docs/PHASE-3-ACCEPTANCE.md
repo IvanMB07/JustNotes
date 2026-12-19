@@ -125,3 +125,59 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 cargo build --release
 ```
+
+
+## B3 — Insert date and time (F5)
+
+Policy: the stamp uses the Windows regional short date and short time (`DATE_SHORTDATE` and `TIME_NOSECONDS`, user locale). No format is hard-coded. The text is inserted with `EM_REPLACESEL` (undoable, replaces the selection), so the native undo history is kept.
+
+### Automated (Linux harness, observed)
+
+| ID | Criterion | Status |
+|---|---|---|
+| P3-B3-A01 | The date and time are joined with one space. | Automated |
+| P3-B3-A02 | An empty date or time is left out; both empty gives an empty stamp. | Automated |
+| P3-B3-A03 | Non-ASCII regional text is kept unchanged. | Automated |
+| P3-B3-A04 | A Win32 format result drops its terminating NUL; a zero or negative result means failure. | Automated |
+
+### Automated (Windows only, not run in the Linux harness)
+
+| ID | Criterion | Status |
+|---|---|---|
+| P3-B3-A05 | `clock::local_stamp` returns a non-empty date and time from the operating system. | Written; runs on Windows |
+| P3-B3-A06 | F5 maps to Insert Date and Time with no modifier; the command identifier 1018 is unique. | Written; runs on Windows |
+
+### Windows (manual, not yet run)
+
+| ID | Procedure | Expected |
+|---|---|---|
+| P3-B3-M01 | Open an empty document and press F5. | The short date and short time appear at the caret. |
+| P3-B3-M02 | Put the caret in the middle of a text and press F5. | The stamp is inserted at the caret; the text before and after is unchanged. |
+| P3-B3-M03 | Put the caret at the start of the document and press F5. | The stamp is inserted at the start. |
+| P3-B3-M04 | Put the caret at the end of the document and press F5. | The stamp is inserted at the end. |
+| P3-B3-M05 | Select a word and press F5. | The selection is replaced by the stamp. |
+| P3-B3-M06 | Press Ctrl+Z after F5. | The stamp is removed in one step; the earlier text is unchanged. |
+| P3-B3-M07 | Press F5 on an unmodified document. | The title shows the modified marker (`*`) and the document is marked modified. |
+| P3-B3-M08 | Open two tabs; press F5 in the second tab after switching to it. | The stamp goes into the active tab only. |
+| P3-B3-M09 | After F5, keep typing without moving the caret. | Focus stays in the editor; typing continues at the caret. |
+| P3-B3-M10 | Save the document, close it and open it again. | The stamp is saved as plain text in the document's encoding, and reopens unchanged. |
+| P3-B3-M11 | Set Windows to another short date format (Settings → Time & language → Region), press F5 in JustNotes again. | The stamp follows the new format. Restore the original setting afterwards. |
+| P3-B3-M12 | Use F5 on a document that is UTF-16 LE with BOM. | The stamp is inserted; saving keeps UTF-16 LE with BOM. |
+
+### Known limitations (B3)
+
+- Insertion behaviour (positions, selection, undo, modified state, focus) is EDIT control behaviour. It is checked manually, not automated, because it cannot be reproduced without the Win32 control.
+- The stamp uses the local time when F5 is pressed. A document is not refreshed when it is saved again.
+- The Win32 code (`clock.rs`, the command handler and the menu entry) was written without a Windows compiler in this environment. The first Windows build is the first compile of this code.
+- The `windows` crate features `Win32_Globalization` and `Win32_System_SystemInformation` were added to `Cargo.toml`. No new crate was added.
+- If Windows cannot format the date or the time, JustNotes shows "Could not read the system date and time." and inserts nothing.
+
+### Commands to run on Windows
+
+```
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test --all-targets
+cargo check
+cargo build --release
+```

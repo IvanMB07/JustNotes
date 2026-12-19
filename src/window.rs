@@ -32,6 +32,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::app::{confirm_modified_document, AppState};
+use crate::clock;
 use crate::dialogs;
 use crate::document::Document;
 use crate::file::{read_text_file, write_text_file};
@@ -1405,6 +1406,37 @@ fn go_to_line(hwnd: HWND) {
     }
 }
 
+/// Insert the local short date and time at the caret, replacing any selection.
+/// The insertion is one undoable change, marks the document modified and keeps focus on the EDIT.
+fn insert_date_time(hwnd: HWND) {
+    let Some(edit) = edit_handle(hwnd) else {
+        return;
+    };
+    let Some(stamp) = clock::local_stamp() else {
+        dialogs::show_error(hwnd, "Could not read the system date and time.");
+        return;
+    };
+    let text = to_wide_null(&stamp);
+    // SAFETY: `edit` is the live EDIT control. EM_REPLACESEL with TRUE in wParam replaces the
+    // current selection, or inserts at the caret, and records the change as undoable. lParam
+    // points to `text`, a null-terminated UTF-16 buffer that outlives this synchronous call.
+    let _ = unsafe {
+        SendMessageW(
+            edit,
+            EM_REPLACESEL,
+            WPARAM(1),
+            LPARAM(text.as_ptr() as isize),
+        )
+    };
+    // SAFETY: `edit` is live; EM_SETMODIFY takes a boolean in wParam and no pointers. An
+    // insertion always changes the document, so the native flag is set explicitly.
+    let _ = unsafe { SendMessageW(edit, EM_SETMODIFY, WPARAM(1), LPARAM(0)) };
+    handle_edit_change(hwnd, edit);
+    // SAFETY: `edit` is a live child window. SetFocus takes no pointers. A failure leaves focus
+    // where it is.
+    let _ = unsafe { SetFocus(edit) };
+}
+
 /// Place the caret at `index` (a UTF-16 position), scroll it into view and focus the EDIT.
 fn select_caret_at(edit: HWND, index: usize) {
     // SAFETY: `edit` is the live EDIT control. EM_SETSEL takes integer positions and no pointers;
@@ -1745,6 +1777,7 @@ fn handle_command(hwnd: HWND, command: Command) {
         Command::DeleteNextWord => delete_word(hwnd, WordDeleteDirection::Next),
         Command::DeletePreviousWord => delete_word(hwnd, WordDeleteDirection::Previous),
         Command::GoToLine => go_to_line(hwnd),
+        Command::InsertDateTime => insert_date_time(hwnd),
         Command::ClearRecentFiles => clear_recent_files(hwnd),
         Command::About => dialogs::show_about(hwnd),
     }

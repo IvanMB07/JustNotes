@@ -2,7 +2,7 @@
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    VK_A, VK_BACK, VK_C, VK_DELETE, VK_G, VK_N, VK_O, VK_S, VK_V, VK_W, VK_X, VK_Y, VK_Z,
+    VK_A, VK_BACK, VK_C, VK_DELETE, VK_F5, VK_G, VK_N, VK_O, VK_S, VK_V, VK_W, VK_X, VK_Y, VK_Z,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateAcceleratorTableW, CreateMenu, CreatePopupMenu, DeleteMenu,
@@ -34,11 +34,12 @@ pub enum Command {
     DeletePreviousWord,
     About,
     ClearRecentFiles,
+    InsertDateTime,
 }
 
 impl Command {
     /// All commands in stable order.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -56,6 +57,7 @@ impl Command {
         Self::DeletePreviousWord,
         Self::About,
         Self::ClearRecentFiles,
+        Self::InsertDateTime,
     ];
 
     /// Win32 menu/accelerator identifier for this command.
@@ -78,6 +80,7 @@ impl Command {
             Self::About => 1015,
             Self::GoToLine => 1016,
             Self::ClearRecentFiles => 1017,
+            Self::InsertDateTime => 1018,
         }
     }
 
@@ -119,6 +122,7 @@ const EDIT_ITEMS: &[MenuItem] = &[
     MenuItem::Command(Command::SelectAll, w!("Select &All\tCtrl+A")),
     MenuItem::Separator,
     MenuItem::Command(Command::GoToLine, w!("&Go to Line...\tCtrl+G")),
+    MenuItem::Command(Command::InsertDateTime, w!("Insert &Date and Time\tF5")),
 ];
 
 const HELP_ITEMS: &[MenuItem] = &[MenuItem::Command(Command::About, w!("&About JustNotes"))];
@@ -137,6 +141,7 @@ struct AcceleratorSpec {
 
 const CTRL: ACCEL_VIRT_FLAGS = ACCEL_VIRT_FLAGS(FCONTROL.0 | FVIRTKEY.0);
 const CTRL_SHIFT: ACCEL_VIRT_FLAGS = ACCEL_VIRT_FLAGS(FCONTROL.0 | FSHIFT.0 | FVIRTKEY.0);
+const NO_MODIFIER: ACCEL_VIRT_FLAGS = ACCEL_VIRT_FLAGS(FVIRTKEY.0);
 
 const ACCELERATOR_SPECS: &[AcceleratorSpec] = &[
     AcceleratorSpec {
@@ -198,6 +203,11 @@ const ACCELERATOR_SPECS: &[AcceleratorSpec] = &[
         command: Command::GoToLine,
         flags: CTRL,
         key: VK_G.0,
+    },
+    AcceleratorSpec {
+        command: Command::InsertDateTime,
+        flags: NO_MODIFIER,
+        key: VK_F5.0,
     },
     AcceleratorSpec {
         command: Command::DeleteNextWord,
@@ -394,7 +404,7 @@ pub fn refresh_recent_menu(menu_bar: HMENU, paths: &[String]) -> Result<(), Stri
 
 #[cfg(test)]
 mod tests {
-    use super::{AcceleratorSpec, Command, ACCELERATOR_SPECS};
+    use super::{AcceleratorSpec, Command, ACCELERATOR_SPECS, FVIRTKEY, VK_F5};
     use std::collections::HashSet;
 
     #[test]
@@ -413,6 +423,16 @@ mod tests {
     fn unknown_command_ids_are_rejected() {
         assert_eq!(Command::from_id(0), None);
         assert_eq!(Command::from_id(9999), None);
+    }
+
+    #[test]
+    fn insert_date_time_is_bound_to_plain_f5() {
+        let spec = ACCELERATOR_SPECS
+            .iter()
+            .find(|spec| spec.command == Command::InsertDateTime)
+            .expect("Insert Date and Time needs an accelerator");
+        assert_eq!(spec.key, VK_F5.0);
+        assert_eq!(spec.flags.0, FVIRTKEY.0, "F5 must not require a modifier");
     }
 
     #[test]
@@ -443,6 +463,7 @@ mod tests {
             Command::Paste,
             Command::SelectAll,
             Command::GoToLine,
+            Command::InsertDateTime,
             Command::DeleteNextWord,
             Command::DeletePreviousWord,
         ] {

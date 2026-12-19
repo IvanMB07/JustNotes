@@ -28,7 +28,7 @@ Out of scope: AI, accounts, cloud synchronization, telemetry, plugins, syntax hi
 | FR-14 | Find and replace text. | 3 | Not implemented. |
 | FR-15 | Go To Line. | 3 | Implemented in B2 (Edit menu, Ctrl+G, native prompt). Windows validation pending. |
 | FR-24 | Open Recent: last 10 opened files, newest first, kept between runs, with Clear Recent Files. | 3 | Implemented (File → Open Recent, ADR-0010). Windows validation pending. |
-| FR-16 | Insert current date/time using F5. | 3 | Not implemented. |
+| FR-16 | Insert current date/time using F5. | 3 | Implemented in B3 (Edit menu, F5, Windows short formats). Windows validation pending. |
 | FR-17 | Provide zoom controls. | 3 | Not implemented. |
 | FR-18 | Support optional word wrap. | 3 | Not implemented. |
 | FR-19 | Evaluate a compact status bar. | 3 | Not implemented; subject to product value and layout review. |
