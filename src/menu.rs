@@ -4,8 +4,8 @@ use windows::core::{w, PCWSTR};
 
 use crate::zoom::ZoomLevel;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    VK_0, VK_A, VK_ADD, VK_BACK, VK_C, VK_DELETE, VK_F5, VK_G, VK_N, VK_O, VK_OEM_MINUS,
-    VK_OEM_PLUS, VK_S, VK_SUBTRACT, VK_V, VK_W, VK_X, VK_Y, VK_Z,
+    VK_0, VK_A, VK_ADD, VK_BACK, VK_C, VK_DELETE, VK_F, VK_F3, VK_F5, VK_G, VK_H, VK_N, VK_O,
+    VK_OEM_MINUS, VK_OEM_PLUS, VK_S, VK_SUBTRACT, VK_V, VK_W, VK_X, VK_Y, VK_Z,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CheckMenuItem, CreateAcceleratorTableW, CreateMenu, CreatePopupMenu, DeleteMenu,
@@ -42,11 +42,15 @@ pub enum Command {
     ZoomOut,
     RestoreDefaultZoom,
     ToggleWordWrap,
+    Find,
+    FindNext,
+    FindPrevious,
+    Replace,
 }
 
 impl Command {
     /// All commands in stable order.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 26] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -69,6 +73,10 @@ impl Command {
         Self::ZoomOut,
         Self::RestoreDefaultZoom,
         Self::ToggleWordWrap,
+        Self::Find,
+        Self::FindNext,
+        Self::FindPrevious,
+        Self::Replace,
     ];
 
     /// Win32 menu/accelerator identifier for this command.
@@ -96,6 +104,10 @@ impl Command {
             Self::ZoomOut => 1020,
             Self::RestoreDefaultZoom => 1021,
             Self::ToggleWordWrap => 1022,
+            Self::Find => 1023,
+            Self::FindNext => 1024,
+            Self::FindPrevious => 1025,
+            Self::Replace => 1026,
         }
     }
 
@@ -142,6 +154,11 @@ const EDIT_ITEMS: &[MenuItem] = &[
     MenuItem::Separator,
     MenuItem::Command(Command::GoToLine, w!("&Go to Line...\tCtrl+G")),
     MenuItem::Command(Command::InsertDateTime, w!("Insert &Date and Time\tF5")),
+    MenuItem::Separator,
+    MenuItem::Command(Command::Find, w!("&Find...\tCtrl+F")),
+    MenuItem::Command(Command::FindNext, w!("Find &Next\tF3")),
+    MenuItem::Command(Command::FindPrevious, w!("Find &Previous\tShift+F3")),
+    MenuItem::Command(Command::Replace, w!("&Replace...\tCtrl+H")),
 ];
 
 const ZOOM_ITEMS: &[MenuItem] = &[
@@ -179,6 +196,7 @@ struct AcceleratorSpec {
 const CTRL: ACCEL_VIRT_FLAGS = ACCEL_VIRT_FLAGS(FCONTROL.0 | FVIRTKEY.0);
 const CTRL_SHIFT: ACCEL_VIRT_FLAGS = ACCEL_VIRT_FLAGS(FCONTROL.0 | FSHIFT.0 | FVIRTKEY.0);
 const NO_MODIFIER: ACCEL_VIRT_FLAGS = ACCEL_VIRT_FLAGS(FVIRTKEY.0);
+const SHIFT: ACCEL_VIRT_FLAGS = ACCEL_VIRT_FLAGS(FSHIFT.0 | FVIRTKEY.0);
 
 const ACCELERATOR_SPECS: &[AcceleratorSpec] = &[
     AcceleratorSpec {
@@ -245,6 +263,26 @@ const ACCELERATOR_SPECS: &[AcceleratorSpec] = &[
         command: Command::InsertDateTime,
         flags: NO_MODIFIER,
         key: VK_F5.0,
+    },
+    AcceleratorSpec {
+        command: Command::Find,
+        flags: CTRL,
+        key: VK_F.0,
+    },
+    AcceleratorSpec {
+        command: Command::FindNext,
+        flags: NO_MODIFIER,
+        key: VK_F3.0,
+    },
+    AcceleratorSpec {
+        command: Command::FindPrevious,
+        flags: SHIFT,
+        key: VK_F3.0,
+    },
+    AcceleratorSpec {
+        command: Command::Replace,
+        flags: CTRL,
+        key: VK_H.0,
     },
     AcceleratorSpec {
         command: Command::ZoomIn,
@@ -557,7 +595,31 @@ mod tests {
         VK_F5, VK_OEM_MINUS, VK_OEM_PLUS, ZOOM_ITEMS, ZOOM_LABEL_POSITION,
     };
     use std::collections::HashSet;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ADD, VK_SUBTRACT};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ADD, VK_F, VK_F3, VK_H, VK_SUBTRACT};
+
+    #[test]
+    fn find_and_replace_shortcuts_are_bound_to_the_standard_keys() {
+        let bound = |command: Command| {
+            ACCELERATOR_SPECS
+                .iter()
+                .filter(|spec| spec.command == command)
+                .map(|spec| (spec.flags.0, spec.key))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            bound(Command::Find),
+            vec![(FCONTROL.0 | FVIRTKEY.0, VK_F.0)]
+        );
+        assert_eq!(bound(Command::FindNext), vec![(FVIRTKEY.0, VK_F3.0)]);
+        assert_eq!(
+            bound(Command::FindPrevious),
+            vec![(FSHIFT.0 | FVIRTKEY.0, VK_F3.0)]
+        );
+        assert_eq!(
+            bound(Command::Replace),
+            vec![(FCONTROL.0 | FVIRTKEY.0, VK_H.0)]
+        );
+    }
 
     #[test]
     fn command_ids_are_unique_and_round_trip() {
@@ -675,6 +737,10 @@ mod tests {
             Command::RestoreDefaultZoom,
             Command::DeleteNextWord,
             Command::DeletePreviousWord,
+            Command::Find,
+            Command::FindNext,
+            Command::FindPrevious,
+            Command::Replace,
         ] {
             assert!(
                 ACCELERATOR_SPECS.iter().any(|spec| spec.command == command),

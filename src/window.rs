@@ -38,6 +38,7 @@ use crate::clock;
 use crate::dialogs;
 use crate::document::Document;
 use crate::file::{read_text_file, write_text_file};
+use crate::find::{self, Direction};
 use crate::goto;
 use crate::menu::{self, Accelerators, Command};
 use crate::recent::{self, RecentFiles};
@@ -85,6 +86,9 @@ struct WindowState {
     zoom_fonts: ZoomFonts,
     /// Partial wheel rotation carried to the next Ctrl+wheel message.
     wheel_remainder: i32,
+    /// The last Find or Replace values. Kept for the whole run, not per document, so F3 works
+    /// across tabs.
+    search: dialogs::SearchFields,
 }
 
 /// Run the native JustNotes application until the main window closes.
@@ -288,6 +292,7 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
             recent_path,
             zoom_fonts: ZoomFonts::new(),
             wheel_remainder: 0,
+            search: dialogs::SearchFields::default(),
         }),
     )?;
     sync_recent_menu(hwnd);
@@ -1774,6 +1779,210 @@ fn select_caret_at(edit: HWND, index: usize) {
     let _ = unsafe { SetFocus(edit) };
 }
 
+/// Select the range `span` in the EDIT, scroll it into view and focus the EDIT.
+fn select_range(edit: HWND, span: find::Span) {
+    // SAFETY: `edit` is the live EDIT control. EM_SETSEL takes integer positions and no pointers.
+    let _ = unsafe {
+        SendMessageW(
+            edit,
+            EM_SETSEL,
+            WPARAM(span.start),
+            LPARAM(span.end as isize),
+        )
+    };
+    // SAFETY: `edit` is live; EM_SCROLLCARET takes no pointers and only scrolls the view.
+    let _ = unsafe { SendMessageW(edit, EM_SCROLLCARET, WPARAM(0), LPARAM(0)) };
+    // SAFETY: `edit` is a live child window. SetFocus takes no pointers.
+    let _ = unsafe { SetFocus(edit) };
+}
+
+fn current_search(hwnd: HWND) -> Option<dialogs::SearchFields> {
+    with_state(hwnd, |state| state.search.clone())
+}
+
+fn search_options(search: &dialogs::SearchFields) -> find::Options {
+    find::Options {
+        match_case: search.match_case,
+        wrap_around: search.wrap_around,
+    }
+}
+
+fn utf16_units(text: &str) -> Vec<u16> {
+    text.encode_utf16().collect()
+}
+
+/// Keep the values a dialog does not show: Find has no replacement field, Replace has no
+/// direction checkbox.
+fn merge_search_fields(
+    previous: &dialogs::SearchFields,
+    mut fields: dialogs::SearchFields,
+    mode: dialogs::SearchDialogMode,
+) -> dialogs::SearchFields {
+    match mode {
+        dialogs::SearchDialogMode::Find => fields.replace = previous.replace.clone(),
+        dialogs::SearchDialogMode::Replace => fields.search_up = previous.search_up,
+    }
+    fields
+}
+
+/// Show the Find or Replace dialog, filled with the last search, and run the button pressed.
+fn show_search_dialog(hwnd: HWND, mode: dialogs::SearchDialogMode) {
+    let Some(initial) = current_search(hwnd) else {
+        return;
+    };
+    let Some(choice) = dialogs::prompt_search(hwnd, mode, &initial) else {
+        return;
+    };
+    let fields = merge_search_fields(&initial, choice.fields, mode);
+    let _ = with_state(hwnd, |state| state.search = fields.clone());
+    match choice.action {
+        dialogs::SearchAction::FindNext => {
+            let direction = if fields.search_up {
+                Direction::Backward
+            } else {
+                Direction::Forward
+            };
+            find_in_active(hwnd, direction);
+        }
+        dialogs::SearchAction::Replace => replace_and_find_next(hwnd),
+        dialogs::SearchAction::ReplaceAll => replace_all_in_active(hwnd),
+    }
+}
+
+/// F3 and Shift+F3: repeat the last search, or open the Find dialog when nothing was searched.
+fn repeat_find(hwnd: HWND, direction: Direction) {
+    let Some(search) = current_search(hwnd) else {
+        return;
+    };
+    if search.find.is_empty() {
+        show_search_dialog(hwnd, dialogs::SearchDialogMode::Find);
+    } else {
+        find_in_active(hwnd, direction);
+    }
+}
+
+/// Select the next match of the last search from the caret or selection. Reports when none is left.
+fn find_in_active(hwnd: HWND, direction: Direction) {
+    let Some(edit) = edit_handle(hwnd) else {
+        return;
+    };
+    let Some(search) = current_search(hwnd) else {
+        return;
+    };
+    if search.find.is_empty() {
+        return;
+    }
+    let units = match edit_text_units(edit) {
+        Ok(units) => units,
+        Err(error) => {
+            dialogs::show_error(hwnd, &error);
+            return;
+        }
+    };
+    let query = utf16_units(&search.find);
+    let (start, end) = edit_selection(edit);
+    let anchor = find::Span {
+        start: start as usize,
+        end: end as usize,
+    };
+    match find::find(&units, &query, anchor, direction, search_options(&search)) {
+        Some(span) => select_range(edit, span),
+        None => dialogs::report_not_found(hwnd, &search.find),
+    }
+}
+
+/// Replace the selection when it is a match of the last search, then select the next match.
+fn replace_and_find_next(hwnd: HWND) {
+    let Some(edit) = edit_handle(hwnd) else {
+        return;
+    };
+    let Some(search) = current_search(hwnd) else {
+        return;
+    };
+    if search.find.is_empty() {
+        return;
+    }
+    let units = match edit_text_units(edit) {
+        Ok(units) => units,
+        Err(error) => {
+            dialogs::show_error(hwnd, &error);
+            return;
+        }
+    };
+    let query = utf16_units(&search.find);
+    let replacement = utf16_units(&search.replace);
+    let (start, end) = edit_selection(edit);
+    let selection = find::Span {
+        start: start as usize,
+        end: end as usize,
+    };
+    if find::selection_matches(&units, &query, selection, search_options(&search)) {
+        // A match replaced by identical text is not a change, so the document stays unmodified.
+        if units[selection.start..selection.end] != replacement[..] {
+            replace_text_at_selection(hwnd, edit, &replacement);
+        }
+    }
+    find_in_active(hwnd, Direction::Forward);
+}
+
+/// Replace every match of the last search in the active document with one undoable edit.
+fn replace_all_in_active(hwnd: HWND) {
+    let Some(edit) = edit_handle(hwnd) else {
+        return;
+    };
+    let Some(search) = current_search(hwnd) else {
+        return;
+    };
+    if search.find.is_empty() {
+        return;
+    }
+    let units = match edit_text_units(edit) {
+        Ok(units) => units,
+        Err(error) => {
+            dialogs::show_error(hwnd, &error);
+            return;
+        }
+    };
+    let query = utf16_units(&search.find);
+    let replacement = utf16_units(&search.replace);
+    let Some(result) = find::replace_all(&units, &query, &replacement, search_options(&search))
+    else {
+        dialogs::report_not_found(hwnd, &search.find);
+        return;
+    };
+    let Some(original) = units.get(result.span.start..result.span.end) else {
+        return;
+    };
+    if original == result.text.as_slice() {
+        return;
+    }
+    select_range(edit, result.span);
+    replace_text_at_selection(hwnd, edit, &result.text);
+}
+
+/// Replace the EDIT selection with `text` as one undoable change that marks the document modified.
+fn replace_text_at_selection(hwnd: HWND, edit: HWND, text: &[u16]) {
+    let mut buffer = Vec::with_capacity(text.len() + 1);
+    buffer.extend_from_slice(text);
+    buffer.push(0);
+    // SAFETY: `edit` is the live EDIT control. EM_REPLACESEL with TRUE in wParam replaces the
+    // current selection and records the change as undoable. lParam points to `buffer`, a
+    // null-terminated UTF-16 buffer that outlives this synchronous call.
+    let _ = unsafe {
+        SendMessageW(
+            edit,
+            EM_REPLACESEL,
+            WPARAM(1),
+            LPARAM(buffer.as_ptr() as isize),
+        )
+    };
+    // SAFETY: `edit` is live; EM_SETMODIFY takes a boolean in wParam and no pointers.
+    let _ = unsafe { SendMessageW(edit, EM_SETMODIFY, WPARAM(1), LPARAM(0)) };
+    handle_edit_change(hwnd, edit);
+    // SAFETY: `edit` is a live child window. SetFocus takes no pointers.
+    let _ = unsafe { SetFocus(edit) };
+}
+
 fn delete_word(hwnd: HWND, direction: WordDeleteDirection) {
     let Some(edit) = edit_handle(hwnd) else {
         return;
@@ -2107,6 +2316,10 @@ fn handle_command(hwnd: HWND, command: Command) {
         Command::ZoomOut => change_zoom(hwnd, ZoomLevel::zoom_out),
         Command::RestoreDefaultZoom => change_zoom(hwnd, ZoomLevel::restore_default),
         Command::ToggleWordWrap => toggle_word_wrap(hwnd),
+        Command::Find => show_search_dialog(hwnd, dialogs::SearchDialogMode::Find),
+        Command::Replace => show_search_dialog(hwnd, dialogs::SearchDialogMode::Replace),
+        Command::FindNext => repeat_find(hwnd, Direction::Forward),
+        Command::FindPrevious => repeat_find(hwnd, Direction::Backward),
         Command::ClearRecentFiles => clear_recent_files(hwnd),
         Command::About => dialogs::show_about(hwnd),
     }

@@ -116,6 +116,7 @@ The ordered document collection is the logical tab order. Native tab indices are
 | `src/zoom.rs` | Pure zoom rules: 50% to 300% in 10-point steps, default 100%, font height scaling |
 | `src/zoom_fonts.rs` | Win32 Tahoma Bold font cache for zoomed levels; 100% restores the stock EDIT font; freed when the window closes |
 | `src/wrap.rs` | Pure EDIT style rule for word wrap (removes horizontal scrolling when wrap is on) |
+| `src/find.rs` | Pure search rules: forward/backward find from the selection, match case, wrap around, exact-selection check, Replace All span. Win32 dialogs and EDIT messages stay in `dialogs.rs` and `window.rs` |
 | `src/recent.rs` | Open Recent history: ordering, limits, text format, load and save (ADR-0010) |
 | `src/menu.rs` | Menus, commands and accelerators |
 | `src/theme.rs` | Palette, brush lifetime and DWM title-bar request |

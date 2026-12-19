@@ -13,6 +13,9 @@ use windows::Win32::UI::Controls::Dialogs::{
     OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
     OPEN_FILENAME_FLAGS,
 };
+use windows::Win32::UI::Controls::{
+    CheckDlgButton, IsDlgButtonChecked, BST_CHECKED, BST_UNCHECKED,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     DialogBoxIndirectParamW, EndDialog, GetDlgItemTextW, GetWindowLongPtrW, MessageBoxW,
     SetDlgItemTextW, SetWindowLongPtrW, DLGTEMPLATE, IDCANCEL, IDNO, IDOK, IDYES, MB_DEFBUTTON2,
@@ -204,6 +207,19 @@ const GO_TO_LINE_EDIT_ID: u16 = 100;
 const GO_TO_LINE_TEXT_CAPACITY: usize = 64;
 const GO_TO_LINE_TITLE: &str = "Go to Line";
 
+const DLG_BS_AUTOCHECKBOX: u32 = 0x0003;
+const FIND_TITLE: &str = "Find";
+const REPLACE_TITLE: &str = "Replace";
+const FIND_EDIT_ID: u16 = 100;
+const REPLACE_EDIT_ID: u16 = 101;
+const MATCH_CASE_ID: u16 = 102;
+const WRAP_AROUND_ID: u16 = 103;
+const SEARCH_UP_ID: u16 = 104;
+const REPLACE_BUTTON_ID: u16 = 105;
+const REPLACE_ALL_BUTTON_ID: u16 = 106;
+/// Longest search or replacement text the dialog accepts, in UTF-16 units.
+const SEARCH_TEXT_CAPACITY: usize = 512;
+
 /// Shared between the caller and the dialog procedure for one modal prompt.
 struct LinePromptState {
     /// Null-terminated text shown in the edit field when the dialog opens.
@@ -264,6 +280,362 @@ pub fn prompt_line_number(owner: HWND, total_lines: usize, initial: &str) -> Opt
         return None;
     }
     state.result
+}
+
+/// Which Find or Replace dialog to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchDialogMode {
+    Find,
+    Replace,
+}
+
+/// The text and options of the Find and Replace dialogs. The window keeps the last values, so the
+/// next dialog and F3 use them.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SearchFields {
+    pub find: String,
+    pub replace: String,
+    pub match_case: bool,
+    pub wrap_around: bool,
+    /// Find dialog only: search backward instead of forward.
+    pub search_up: bool,
+}
+
+/// The button the user pressed in a Find or Replace dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchAction {
+    FindNext,
+    Replace,
+    ReplaceAll,
+}
+
+/// The button pressed and the values in the dialog at that moment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchChoice {
+    pub action: SearchAction,
+    pub fields: SearchFields,
+}
+
+/// Shared between the caller and the dialog procedure for one modal Find or Replace call.
+struct SearchPromptState {
+    mode: SearchDialogMode,
+    initial: SearchFields,
+    result: Option<SearchChoice>,
+}
+
+/// Show the modal Find or Replace dialog, filled with `initial`. Returns the pressed button and
+/// the values in the dialog, or `None` when cancelled or when the dialog cannot be shown.
+pub fn prompt_search(
+    owner: HWND,
+    mode: SearchDialogMode,
+    initial: &SearchFields,
+) -> Option<SearchChoice> {
+    let words = build_dialog_template(&search_spec(mode));
+    let template = pack_template_words(&words);
+    let mut state = SearchPromptState {
+        mode,
+        initial: initial.clone(),
+        result: None,
+    };
+
+    // SAFETY: A null module name requests the current executable module, which stays valid for
+    // the process lifetime and is not owned by this function.
+    let hinstance: HINSTANCE = match unsafe { GetModuleHandleW(None) } {
+        Ok(module) => module.into(),
+        Err(error) => {
+            show_error(owner, &format!("Could not open the Find dialog: {error}"));
+            return None;
+        }
+    };
+    // SAFETY: `template` holds a complete DLGTEMPLATE in 4-byte aligned memory that lives until
+    // this modal call returns. `state` also lives until then, and the dialog procedure reaches
+    // it only through the init parameter. `owner` is the live main window or null.
+    let outcome = unsafe {
+        DialogBoxIndirectParamW(
+            hinstance,
+            template.as_ptr().cast::<DLGTEMPLATE>(),
+            owner,
+            Some(search_prompt_proc),
+            LPARAM(&mut state as *mut SearchPromptState as isize),
+        )
+    };
+    if outcome == -1 {
+        show_error(owner, "Could not open the Find dialog.");
+        return None;
+    }
+    state.result
+}
+
+/// Report that `query` does not occur in the document.
+pub fn report_not_found(owner: HWND, query: &str) {
+    show_info(owner, APP_TITLE, &format!("Cannot find \"{query}\"."));
+}
+
+fn search_spec(mode: SearchDialogMode) -> DialogSpec {
+    let is_replace = mode == SearchDialogMode::Replace;
+    let edit_style = DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_BORDER | DLG_WS_TABSTOP;
+    let check_style = DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP | DLG_BS_AUTOCHECKBOX;
+    let button_style = DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP;
+    let mut items = vec![
+        DialogItem {
+            style: DLG_WS_CHILD | DLG_WS_VISIBLE,
+            ex_style: 0,
+            x: 7,
+            y: 8,
+            cx: 206,
+            cy: 10,
+            id: u16::MAX,
+            class: ItemClass::Static,
+            title: "Fi&nd what:".to_string(),
+        },
+        DialogItem {
+            style: edit_style | DLG_ES_AUTOHSCROLL,
+            ex_style: 0,
+            x: 7,
+            y: 20,
+            cx: 206,
+            cy: 14,
+            id: FIND_EDIT_ID,
+            class: ItemClass::Edit,
+            title: String::new(),
+        },
+    ];
+    let checks_y = if is_replace { 70 } else { 40 };
+    if is_replace {
+        items.push(DialogItem {
+            style: DLG_WS_CHILD | DLG_WS_VISIBLE,
+            ex_style: 0,
+            x: 7,
+            y: 38,
+            cx: 206,
+            cy: 10,
+            id: u16::MAX,
+            class: ItemClass::Static,
+            title: "Replace &with:".to_string(),
+        });
+        items.push(DialogItem {
+            style: edit_style | DLG_ES_AUTOHSCROLL,
+            ex_style: 0,
+            x: 7,
+            y: 50,
+            cx: 206,
+            cy: 14,
+            id: REPLACE_EDIT_ID,
+            class: ItemClass::Edit,
+            title: String::new(),
+        });
+    }
+    items.push(DialogItem {
+        style: check_style,
+        ex_style: 0,
+        x: 7,
+        y: checks_y,
+        cx: 100,
+        cy: 12,
+        id: MATCH_CASE_ID,
+        class: ItemClass::Button,
+        title: "&Match case".to_string(),
+    });
+    items.push(DialogItem {
+        style: check_style,
+        ex_style: 0,
+        x: 110,
+        y: checks_y,
+        cx: 100,
+        cy: 12,
+        id: WRAP_AROUND_ID,
+        class: ItemClass::Button,
+        title: "&Wrap around".to_string(),
+    });
+    if !is_replace {
+        items.push(DialogItem {
+            style: check_style,
+            ex_style: 0,
+            x: 7,
+            y: 56,
+            cx: 100,
+            cy: 12,
+            id: SEARCH_UP_ID,
+            class: ItemClass::Button,
+            title: "Search &up".to_string(),
+        });
+    }
+    let buttons_y = if is_replace { 90 } else { 74 };
+    items.push(DialogItem {
+        style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP | DLG_BS_DEFPUSHBUTTON,
+        ex_style: 0,
+        x: 7,
+        y: buttons_y,
+        cx: 48,
+        cy: 14,
+        id: IDOK.0 as u16,
+        class: ItemClass::Button,
+        title: "Find Next".to_string(),
+    });
+    if is_replace {
+        items.push(DialogItem {
+            style: button_style,
+            ex_style: 0,
+            x: 59,
+            y: buttons_y,
+            cx: 48,
+            cy: 14,
+            id: REPLACE_BUTTON_ID,
+            class: ItemClass::Button,
+            title: "Replace".to_string(),
+        });
+        items.push(DialogItem {
+            style: button_style,
+            ex_style: 0,
+            x: 111,
+            y: buttons_y,
+            cx: 48,
+            cy: 14,
+            id: REPLACE_ALL_BUTTON_ID,
+            class: ItemClass::Button,
+            title: "Replace All".to_string(),
+        });
+    }
+    items.push(DialogItem {
+        style: button_style,
+        ex_style: 0,
+        x: 163,
+        y: buttons_y,
+        cx: 48,
+        cy: 14,
+        id: IDCANCEL.0 as u16,
+        class: ItemClass::Button,
+        title: "Cancel".to_string(),
+    });
+    DialogSpec {
+        style: DLG_WS_POPUP
+            | DLG_WS_CAPTION
+            | DLG_WS_SYSMENU
+            | DLG_DS_MODALFRAME
+            | DLG_DS_CENTER
+            | DS_SETFONT,
+        ex_style: 0,
+        x: 0,
+        y: 0,
+        cx: 220,
+        cy: if is_replace { 112 } else { 94 },
+        title: if is_replace {
+            REPLACE_TITLE
+        } else {
+            FIND_TITLE
+        }
+        .to_string(),
+        font_size: 8,
+        font_name: "MS Shell Dlg".to_string(),
+        items,
+    }
+}
+
+// SAFETY NOTE for the procedure below: it runs only inside DialogBoxIndirectParamW, on the UI
+// thread, while `search_prompt_proc`'s caller keeps `SearchPromptState` alive.
+unsafe extern "system" fn search_prompt_proc(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> isize {
+    match message {
+        WM_INITDIALOG => {
+            // SAFETY: `lparam` is the `&mut SearchPromptState` from `prompt_search`, alive for this
+            // modal call. A failure leaves the slot unset, and the button path then reports nothing.
+            let _ = unsafe {
+                SetWindowLongPtrW(
+                    hwnd,
+                    WINDOW_LONG_PTR_INDEX(dialog_user_data_offset() as i32),
+                    lparam.0,
+                )
+            };
+            // SAFETY: same state pointer as above; it is read only, during initialization.
+            if let Some(state) = unsafe { (lparam.0 as *const SearchPromptState).as_ref() } {
+                set_dialog_text(hwnd, FIND_EDIT_ID, &state.initial.find);
+                set_dialog_check(hwnd, MATCH_CASE_ID, state.initial.match_case);
+                set_dialog_check(hwnd, WRAP_AROUND_ID, state.initial.wrap_around);
+                if state.mode == SearchDialogMode::Replace {
+                    set_dialog_text(hwnd, REPLACE_EDIT_ID, &state.initial.replace);
+                } else {
+                    set_dialog_check(hwnd, SEARCH_UP_ID, state.initial.search_up);
+                }
+            }
+            1
+        }
+        WM_COMMAND => {
+            // The control id is the low word of wParam; the notification code is the high word.
+            let id = (wparam.0 & 0xFFFF) as i32;
+            let action = if id == IDOK.0 {
+                SearchAction::FindNext
+            } else if id == i32::from(REPLACE_BUTTON_ID) {
+                SearchAction::Replace
+            } else if id == i32::from(REPLACE_ALL_BUTTON_ID) {
+                SearchAction::ReplaceAll
+            } else if id == IDCANCEL.0 {
+                // SAFETY: `hwnd` is the dialog that is running. EndDialog only marks it to close.
+                let _ = unsafe { EndDialog(hwnd, 0) };
+                return 1;
+            } else {
+                return 0;
+            };
+            // SAFETY: the user data holds the state pointer stored in WM_INITDIALOG, or 0.
+            let raw = unsafe {
+                GetWindowLongPtrW(
+                    hwnd,
+                    WINDOW_LONG_PTR_INDEX(dialog_user_data_offset() as i32),
+                )
+            } as *mut SearchPromptState;
+            // SAFETY: a non-null pointer refers to the live state for this modal call, and nothing
+            // else accesses it while the dialog procedure runs on this thread.
+            if let Some(state) = unsafe { raw.as_mut() } {
+                let mut fields = SearchFields {
+                    find: read_dialog_text(hwnd, FIND_EDIT_ID),
+                    replace: String::new(),
+                    match_case: is_dialog_checked(hwnd, MATCH_CASE_ID),
+                    wrap_around: is_dialog_checked(hwnd, WRAP_AROUND_ID),
+                    search_up: false,
+                };
+                if state.mode == SearchDialogMode::Replace {
+                    fields.replace = read_dialog_text(hwnd, REPLACE_EDIT_ID);
+                } else {
+                    fields.search_up = is_dialog_checked(hwnd, SEARCH_UP_ID);
+                }
+                state.result = Some(SearchChoice { action, fields });
+            }
+            // SAFETY: as above.
+            let _ = unsafe { EndDialog(hwnd, 1) };
+            1
+        }
+        _ => 0,
+    }
+}
+
+fn set_dialog_text(hwnd: HWND, id: u16, text: &str) {
+    let wide = to_wide_null(text);
+    // SAFETY: `hwnd` is the dialog being initialized; `wide` is a live null-terminated buffer.
+    // A failure only leaves the field empty.
+    let _ = unsafe { SetDlgItemTextW(hwnd, i32::from(id), PCWSTR(wide.as_ptr())) };
+}
+
+fn read_dialog_text(hwnd: HWND, id: u16) -> String {
+    let mut buffer = [0u16; SEARCH_TEXT_CAPACITY];
+    // SAFETY: `buffer` is live and GetDlgItemTextW writes at most its length, including the
+    // terminator. A failure yields an empty text.
+    let copied = unsafe { GetDlgItemTextW(hwnd, i32::from(id), &mut buffer[..]) } as usize;
+    String::from_utf16_lossy(&buffer[..copied.min(buffer.len())])
+}
+
+fn set_dialog_check(hwnd: HWND, id: u16, checked: bool) {
+    let state = if checked { BST_CHECKED } else { BST_UNCHECKED };
+    // SAFETY: `hwnd` is the dialog being initialized and `id` names one of its check boxes.
+    let _ = unsafe { CheckDlgButton(hwnd, i32::from(id), state) };
+}
+
+fn is_dialog_checked(hwnd: HWND, id: u16) -> bool {
+    // SAFETY: `hwnd` is the running dialog; IsDlgButtonChecked takes no pointers.
+    let checked = unsafe { IsDlgButtonChecked(hwnd, i32::from(id)) };
+    checked != 0
 }
 
 fn go_to_line_spec(total_lines: usize) -> DialogSpec {

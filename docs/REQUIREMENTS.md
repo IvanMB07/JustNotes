@@ -36,6 +36,7 @@ Out of scope: AI, accounts, cloud synchronization, telemetry, plugins, syntax hi
 | FR-21 | Persist user preferences and window geometry. | 4 | Not implemented. |
 | FR-22 | Provide application icon, manifest and DPI awareness. | 4 | Not implemented. |
 | FR-23 | Apply rounded corners where supported. | 4 | Not implemented; optional and platform-dependent. |
+| FR-25 | Find and replace text in the active document. | 3 | Implemented in B6 (Edit → Find/Replace, Ctrl+F, Ctrl+H, F3, Shift+F3; Match case, Wrap around, Replace All as one undo step). Windows validation pending. |
 
 ## Non-functional requirements
 

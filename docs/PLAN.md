@@ -100,7 +100,7 @@ Implement each item as a separate bounded change. Do not batch the entire phase 
 
 1. [ ] (B1, implemented and automated on Linux; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md) UTF-8/UTF-8 BOM and UTF-16 LE/BE detection, decoding and serialization. Policy in ADR-0008; no silent lossy conversion.
 2. [ ] EOL detection and preservation for CRLF, LF and CR. Define the EDIT control's normalized in-memory representation and test round-trips.
-3. [ ] Find and Replace using native dialogs/notifications where suitable; ensure operations target the correct document and selection.
+3. [ ] (B6, implemented and automated on Linux for the search rules; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md) Find and Replace: Edit → Find (Ctrl+F), Find Next (F3), Find Previous (Shift+F3) and Replace (Ctrl+H) with modal native dialogs. Operations target the active document, and Replace All is one undoable EDIT change. Search rules are pure (`find.rs`).
 4. [ ] (B2, implemented and automated on Linux where possible; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md) Go To Line: Edit menu item and Ctrl+G, native modal prompt, caret at the start of the requested line. Decision in ADR-0009.
 4b. [ ] (Open Recent, implemented as a separate block; pending Windows validation) File → Open Recent with the last 10 files, persisted in LocalAppData. Decision in ADR-0010.
 5. [ ] (B3, implemented and automated on Linux where possible; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md) F5 inserts the Windows regional short date and time at the caret. Select All already exists and is retained.

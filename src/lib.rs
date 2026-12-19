@@ -6,6 +6,7 @@ pub mod dialog_template;
 pub mod dialogs;
 pub mod document;
 pub mod encoding;
+pub mod find;
 pub mod eol;
 pub mod file;
 pub mod goto;
