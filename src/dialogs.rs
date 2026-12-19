@@ -2,9 +2,9 @@
 
 use std::ffi::OsString;
 use std::mem::size_of;
-use std::ptr::null_mut;
 use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
+use std::ptr::null_mut;
 
 use windows::core::{w, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
@@ -13,29 +13,27 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::Dialogs::{
-    ChooseFontW, CommDlgExtendedError, GetOpenFileNameW, GetSaveFileNameW, CHOOSEFONTW,
-    CHOOSEFONT_FLAGS, CF_FORCEFONTEXIST, CF_INITTOLOGFONTSTRUCT, CF_LIMITSIZE, CF_NOSTYLESEL,
-    CF_SCREENFONTS,
-    OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT,
-    OFN_PATHMUSTEXIST, OPENFILENAMEW, OPEN_FILENAME_FLAGS,
+    ChooseFontW, CommDlgExtendedError, GetOpenFileNameW, GetSaveFileNameW, CF_FORCEFONTEXIST,
+    CF_INITTOLOGFONTSTRUCT, CF_LIMITSIZE, CF_NOSTYLESEL, CF_SCREENFONTS, CHOOSEFONTW,
+    CHOOSEFONT_FLAGS, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR,
+    OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW, OPEN_FILENAME_FLAGS,
 };
 use windows::Win32::UI::Controls::{
     CheckDlgButton, IsDlgButtonChecked, BST_CHECKED, BST_UNCHECKED,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DialogBoxIndirectParamW, EndDialog, GetDlgItemTextW, GetWindowLongPtrW, MessageBoxW,
-    GetDlgItem, SendMessageW, SetDlgItemTextW, SetWindowLongPtrW, DLGTEMPLATE, IDCANCEL, IDNO,
-    IDOK, IDYES, MB_DEFBUTTON2,
-    MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_YESNO, MB_YESNOCANCEL,
-    MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, WINDOW_LONG_PTR_INDEX, WM_COMMAND, WM_INITDIALOG,
-    WM_SETFONT,
+    DialogBoxIndirectParamW, EndDialog, GetDlgItem, GetDlgItemTextW, GetWindowLongPtrW,
+    MessageBoxW, SendMessageW, SetDlgItemTextW, SetWindowLongPtrW, DLGTEMPLATE, IDCANCEL, IDNO,
+    IDOK, IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_YESNO,
+    MB_YESNOCANCEL, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, WINDOW_LONG_PTR_INDEX, WM_COMMAND,
+    WM_INITDIALOG, WM_SETFONT,
 };
 
 use crate::app::SaveChoice;
-use crate::font::EditorFont;
 use crate::dialog_template::{
     build_dialog_template, dialog_user_data_offset, DialogItem, DialogSpec, ItemClass, DS_SETFONT,
 };
+use crate::font::EditorFont;
 use crate::settings::{self, Settings};
 use crate::win32::to_wide_null;
 
@@ -56,7 +54,11 @@ pub fn choose_editor_font(owner: HWND, current: Option<EditorFont>) -> Option<Ed
         ..LOGFONTW::default()
     };
     let initial = current.unwrap_or_else(|| EditorFont::new("Arial", 10).expect("valid fallback"));
-    for (slot, unit) in logfont.lfFaceName.iter_mut().zip(initial.family().encode_utf16()) {
+    for (slot, unit) in logfont
+        .lfFaceName
+        .iter_mut()
+        .zip(initial.family().encode_utf16())
+    {
         *slot = unit;
     }
     logfont.lfHeight = initial.font_height(96);
@@ -95,7 +97,10 @@ pub fn choose_editor_font(owner: HWND, current: Option<EditorFont>) -> Option<Ed
     match EditorFont::new(&family, size_pt) {
         Ok(font) => Some(font),
         Err(error) => {
-            show_error(owner, &format!("The selected font is not supported: {error}"));
+            show_error(
+                owner,
+                &format!("The selected font is not supported: {error}"),
+            );
             None
         }
     }
@@ -787,7 +792,11 @@ fn set_font_preview(hwnd: HWND, state: &mut SettingsState) {
             lfCharSet: DEFAULT_CHARSET,
             ..LOGFONTW::default()
         };
-        for (slot, unit) in logfont.lfFaceName.iter_mut().zip(profile.family().encode_utf16()) {
+        for (slot, unit) in logfont
+            .lfFaceName
+            .iter_mut()
+            .zip(profile.family().encode_utf16())
+        {
             *slot = unit;
         }
         // SAFETY: logfont is fully initialized and lives through this synchronous GDI call.
