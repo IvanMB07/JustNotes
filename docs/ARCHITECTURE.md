@@ -113,6 +113,8 @@ The ordered document collection is the logical tab order. Native tab indices are
 | `src/goto.rs` | Pure Go to Line rules: input parsing, line counting and line starts |
 | `src/stamp.rs` | Pure F5 stamp rules: joining the date and time, reading Win32 format results |
 | `src/clock.rs` | Win32 local date and time in the user's short formats (F5) |
+| `src/zoom.rs` | Pure zoom rules: 50% to 300% in 10-point steps, default 100%, font height scaling |
+| `src/zoom_fonts.rs` | Win32 font cache for the zoom levels, freed when the window closes |
 | `src/recent.rs` | Open Recent history: ordering, limits, text format, load and save (ADR-0010) |
 | `src/menu.rs` | Menus, commands and accelerators |
 | `src/theme.rs` | Palette, brush lifetime and DWM title-bar request |

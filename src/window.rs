@@ -27,8 +27,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HICON, HMENU, IDC_ARROW, MSG, SW_HIDE,
     SW_SHOWNORMAL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT,
     WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_GETTEXT, WM_GETTEXTLENGTH, WM_NCDESTROY, WM_NOTIFY,
-    WM_PASTE, WM_SETFOCUS, WM_SETTEXT, WM_SIZE, WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD,
-    WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES,
+    WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
 use crate::app::{confirm_modified_document, AppState};
@@ -42,6 +42,8 @@ use crate::recent::{self, RecentFiles};
 use crate::tabs::TabsState;
 use crate::theme;
 use crate::win32::to_wide_null;
+use crate::zoom::ZoomLevel;
+use crate::zoom_fonts::ZoomFonts;
 
 const WINDOW_CLASS_NAME: PCWSTR = w!("JustNotesMainWindow");
 const WINDOW_TITLE: PCWSTR = w!("JustNotes");
@@ -72,6 +74,8 @@ struct WindowState {
     recent: RecentFiles,
     /// Where the history is saved; `None` when LOCALAPPDATA is unavailable.
     recent_path: Option<std::path::PathBuf>,
+    /// Zoom fonts shared by every document's EDIT control (Phase 3, B4).
+    zoom_fonts: ZoomFonts,
 }
 
 /// Run the native JustNotes application until the main window closes.
@@ -273,6 +277,7 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
             suppress_change: false,
             recent,
             recent_path,
+            zoom_fonts: ZoomFonts::new(),
         }),
     )?;
     sync_recent_menu(hwnd);
@@ -1005,6 +1010,7 @@ fn activate_document(
         return Err("the selected EDIT control could not be made exclusively visible".to_string());
     }
 
+    apply_document_zoom(hwnd, doc_id);
     // SAFETY: new_edit is a live child control on the current UI thread.
     let _ = unsafe { SetFocus(new_edit) };
     refresh_title(hwnd);
@@ -1406,6 +1412,65 @@ fn go_to_line(hwnd: HWND) {
     }
 }
 
+/// Change the active document's zoom one step, or back to the default. The level is stored on
+/// the document, so each tab keeps its own zoom; the text and the modified state are untouched.
+fn change_zoom(hwnd: HWND, step: fn(ZoomLevel) -> ZoomLevel) {
+    let Some(doc_id) = with_state(hwnd, |state| state.app.active_id()).flatten() else {
+        return;
+    };
+    let changed = with_state(hwnd, |state| {
+        let document = state.app.document_mut(doc_id)?;
+        let current = document.zoom();
+        let next = step(current);
+        if next == current {
+            return None;
+        }
+        document.set_zoom(next);
+        Some(())
+    })
+    .flatten()
+    .is_some();
+    if changed {
+        apply_document_zoom(hwnd, doc_id);
+    }
+}
+
+/// Give the EDIT control of `doc_id` the font for its zoom level, and show that level in the
+/// View → Zoom caption. Used when a document becomes active and after its zoom changes.
+fn apply_document_zoom(hwnd: HWND, doc_id: crate::document::DocumentId) {
+    let Some((edit, percent)) = with_state(hwnd, |state| {
+        let edit = state.tabs.get_edit_hwnd(doc_id)?;
+        let percent = state.app.document(doc_id)?.zoom().percent();
+        Some((edit, percent))
+    })
+    .flatten() else {
+        return;
+    };
+    let font = match with_state(hwnd, |state| state.zoom_fonts.font_for(percent)) {
+        Some(Ok(font)) => font,
+        Some(Err(error)) => {
+            dialogs::show_error(hwnd, &error);
+            return;
+        }
+        None => return,
+    };
+    // SAFETY: `edit` is the live EDIT control of this document. WM_SETFONT takes the font handle
+    // in wParam; the font belongs to the window's ZoomFonts cache, which outlives the control.
+    // LPARAM TRUE redraws the control.
+    let _ = unsafe { SendMessageW(edit, WM_SETFONT, WPARAM(font.0 as usize), LPARAM(1)) };
+    sync_zoom_menu(hwnd, percent);
+}
+
+/// Refresh the zoom caption in View → Zoom. Errors are ignored: the menu text is informational.
+fn sync_zoom_menu(hwnd: HWND, percent: u16) {
+    // SAFETY: GetMenu takes no pointers and returns the menu bar owned by the window, or null.
+    let menu_bar = unsafe { GetMenu(hwnd) };
+    if menu_bar.0.is_null() {
+        return;
+    }
+    let _ = menu::refresh_zoom_label(menu_bar, percent);
+}
+
 /// Insert the local short date and time at the caret, replacing any selection.
 /// The insertion is one undoable change, marks the document modified and keeps focus on the EDIT.
 fn insert_date_time(hwnd: HWND) {
@@ -1778,6 +1843,9 @@ fn handle_command(hwnd: HWND, command: Command) {
         Command::DeletePreviousWord => delete_word(hwnd, WordDeleteDirection::Previous),
         Command::GoToLine => go_to_line(hwnd),
         Command::InsertDateTime => insert_date_time(hwnd),
+        Command::ZoomIn => change_zoom(hwnd, ZoomLevel::zoom_in),
+        Command::ZoomOut => change_zoom(hwnd, ZoomLevel::zoom_out),
+        Command::RestoreDefaultZoom => change_zoom(hwnd, ZoomLevel::restore_default),
         Command::ClearRecentFiles => clear_recent_files(hwnd),
         Command::About => dialogs::show_about(hwnd),
     }

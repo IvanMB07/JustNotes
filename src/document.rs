@@ -3,6 +3,8 @@
 use std::num::NonZeroU64;
 use std::path::PathBuf;
 
+use crate::zoom::ZoomLevel;
+
 /// Stable, opaque identifier for a document registered in `AppState`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DocumentId(NonZeroU64);
@@ -51,6 +53,8 @@ pub struct Document {
     eol_format: EolFormat,
     /// Whether the loaded or last saved content mixed line-break styles
     eol_mixed: bool,
+    /// Editor zoom for this document's view. Not file content and not saved.
+    zoom: ZoomLevel,
 }
 
 /// What a save must do with the document's line endings.
@@ -75,6 +79,7 @@ impl Document {
             encoding: Encoding::Utf8,
             eol_format: EolFormat::Crlf,
             eol_mixed: false,
+            zoom: ZoomLevel::DEFAULT,
         }
     }
 
@@ -88,6 +93,7 @@ impl Document {
             encoding: Encoding::Utf8,
             eol_format: EolFormat::Crlf,
             eol_mixed: false,
+            zoom: ZoomLevel::DEFAULT,
         }
     }
 
@@ -102,6 +108,7 @@ impl Document {
             encoding,
             eol_format: profile.map_or(EolFormat::Crlf, |p| p.dominant),
             eol_mixed: profile.is_some_and(|p| p.mixed),
+            zoom: ZoomLevel::DEFAULT,
         }
     }
 
@@ -219,6 +226,16 @@ impl Document {
         self.eol_format = eol_format;
     }
 
+    /// The zoom level of this document's editor view.
+    pub fn zoom(&self) -> ZoomLevel {
+        self.zoom
+    }
+
+    /// Change the zoom level. The document's content and modified state are not affected.
+    pub fn set_zoom(&mut self, zoom: ZoomLevel) {
+        self.zoom = zoom;
+    }
+
     /// Get a display title for the document
     pub fn title(&self) -> String {
         match &self.path {
@@ -241,6 +258,37 @@ impl Default for Document {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn every_constructor_starts_at_the_default_zoom() {
+        assert_eq!(Document::new().zoom(), ZoomLevel::DEFAULT);
+        assert_eq!(
+            Document::with_path(PathBuf::from("a.txt")).zoom(),
+            ZoomLevel::DEFAULT
+        );
+        assert_eq!(
+            Document::from_loaded(PathBuf::from("a.txt"), String::new(), Encoding::Utf8).zoom(),
+            ZoomLevel::DEFAULT
+        );
+    }
+
+    #[test]
+    fn set_zoom_changes_only_the_zoom() {
+        let mut document = Document::new();
+        document.set_zoom(ZoomLevel::from_percent(150));
+        assert_eq!(document.zoom().percent(), 150);
+        assert!(!document.is_modified(), "zoom is view state, not an edit");
+        assert_eq!(document.content(), "");
+    }
+
+    #[test]
+    fn zoom_is_kept_per_document() {
+        let mut first = Document::new();
+        let second = Document::new();
+        first.set_zoom(ZoomLevel::from_percent(200));
+        assert_eq!(first.zoom().percent(), 200);
+        assert_eq!(second.zoom(), ZoomLevel::DEFAULT);
+    }
 
     #[test]
     fn new_document_is_utf8_without_bom_with_crlf_breaks() {

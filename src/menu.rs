@@ -1,14 +1,17 @@
 //! Native menus, commands, and keyboard accelerators.
 
 use windows::core::{w, PCWSTR};
+
+use crate::zoom::ZoomLevel;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    VK_A, VK_BACK, VK_C, VK_DELETE, VK_F5, VK_G, VK_N, VK_O, VK_S, VK_V, VK_W, VK_X, VK_Y, VK_Z,
+    VK_0, VK_A, VK_BACK, VK_C, VK_DELETE, VK_F5, VK_G, VK_N, VK_O, VK_OEM_MINUS, VK_OEM_PLUS, VK_S,
+    VK_V, VK_W, VK_X, VK_Y, VK_Z,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateAcceleratorTableW, CreateMenu, CreatePopupMenu, DeleteMenu,
-    DestroyAcceleratorTable, DestroyMenu, GetMenuItemCount, GetSubMenu, ACCEL, ACCEL_VIRT_FLAGS,
-    FCONTROL, FSHIFT, FVIRTKEY, HACCEL, HMENU, MENU_ITEM_FLAGS, MF_BYPOSITION, MF_GRAYED, MF_POPUP,
-    MF_SEPARATOR, MF_STRING,
+    DestroyAcceleratorTable, DestroyMenu, GetMenuItemCount, GetSubMenu, ModifyMenuW, ACCEL,
+    ACCEL_VIRT_FLAGS, FCONTROL, FSHIFT, FVIRTKEY, HACCEL, HMENU, MENU_ITEM_FLAGS, MF_BYPOSITION,
+    MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING,
 };
 
 use crate::recent;
@@ -35,11 +38,14 @@ pub enum Command {
     About,
     ClearRecentFiles,
     InsertDateTime,
+    ZoomIn,
+    ZoomOut,
+    RestoreDefaultZoom,
 }
 
 impl Command {
     /// All commands in stable order.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 21] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -58,6 +64,9 @@ impl Command {
         Self::About,
         Self::ClearRecentFiles,
         Self::InsertDateTime,
+        Self::ZoomIn,
+        Self::ZoomOut,
+        Self::RestoreDefaultZoom,
     ];
 
     /// Win32 menu/accelerator identifier for this command.
@@ -81,6 +90,9 @@ impl Command {
             Self::GoToLine => 1016,
             Self::ClearRecentFiles => 1017,
             Self::InsertDateTime => 1018,
+            Self::ZoomIn => 1019,
+            Self::ZoomOut => 1020,
+            Self::RestoreDefaultZoom => 1021,
         }
     }
 
@@ -97,6 +109,10 @@ enum MenuItem {
     Separator,
     /// The Open Recent submenu. Its entries are filled by `refresh_recent_menu`.
     OpenRecent,
+    /// The Zoom submenu under View.
+    Zoom,
+    /// A greyed, non-selectable line of text. Its text is refreshed by `refresh_zoom_label`.
+    Caption(PCWSTR),
 }
 
 const FILE_ITEMS: &[MenuItem] = &[
@@ -125,11 +141,25 @@ const EDIT_ITEMS: &[MenuItem] = &[
     MenuItem::Command(Command::InsertDateTime, w!("Insert &Date and Time\tF5")),
 ];
 
+const ZOOM_ITEMS: &[MenuItem] = &[
+    MenuItem::Command(Command::ZoomIn, w!("Zoom &In\tCtrl++")),
+    MenuItem::Command(Command::ZoomOut, w!("Zoom &Out\tCtrl+-")),
+    MenuItem::Command(
+        Command::RestoreDefaultZoom,
+        w!("&Restore Default Zoom\tCtrl+0"),
+    ),
+    MenuItem::Separator,
+    MenuItem::Caption(w!("Current zoom: 100%")),
+];
+
+const VIEW_ITEMS: &[MenuItem] = &[MenuItem::Zoom];
+
 const HELP_ITEMS: &[MenuItem] = &[MenuItem::Command(Command::About, w!("&About JustNotes"))];
 
 const MENUS: &[(&[MenuItem], PCWSTR)] = &[
     (FILE_ITEMS, w!("&File")),
     (EDIT_ITEMS, w!("&Edit")),
+    (VIEW_ITEMS, w!("&View")),
     (HELP_ITEMS, w!("&Help")),
 ];
 
@@ -210,6 +240,21 @@ const ACCELERATOR_SPECS: &[AcceleratorSpec] = &[
         key: VK_F5.0,
     },
     AcceleratorSpec {
+        command: Command::ZoomIn,
+        flags: CTRL,
+        key: VK_OEM_PLUS.0,
+    },
+    AcceleratorSpec {
+        command: Command::ZoomOut,
+        flags: CTRL,
+        key: VK_OEM_MINUS.0,
+    },
+    AcceleratorSpec {
+        command: Command::RestoreDefaultZoom,
+        flags: CTRL,
+        key: VK_0.0,
+    },
+    AcceleratorSpec {
         command: Command::DeleteNextWord,
         flags: CTRL,
         key: VK_DELETE.0,
@@ -258,24 +303,7 @@ fn build_popup(items: &[MenuItem]) -> Result<HMENU, String> {
         .map_err(|error| format!("failed to create popup menu: {error}"))?;
 
     for item in items {
-        // SAFETY: `popup` is a live owned menu; labels are static null-terminated UTF-16
-        // literals (or null for separators). AppendMenuW copies the label into the menu.
-        let result = unsafe {
-            match *item {
-                MenuItem::Command(command, label) => {
-                    AppendMenuW(popup, MF_STRING, command.id(), label)
-                }
-                MenuItem::Disabled(command, label) => AppendMenuW(
-                    popup,
-                    MENU_ITEM_FLAGS(MF_STRING.0 | MF_GRAYED.0),
-                    command.id(),
-                    label,
-                ),
-                MenuItem::Separator => AppendMenuW(popup, MF_SEPARATOR, 0, PCWSTR::null()),
-                MenuItem::OpenRecent => append_recent_submenu(popup),
-            }
-        };
-        if let Err(error) = result {
+        if let Err(error) = append_item(popup, item) {
             // SAFETY: `popup` was created here and has not been attached to a parent menu.
             let _ = unsafe { DestroyMenu(popup) };
             return Err(format!("failed to add menu item: {error}"));
@@ -283,6 +311,29 @@ fn build_popup(items: &[MenuItem]) -> Result<HMENU, String> {
     }
 
     Ok(popup)
+}
+
+/// Append one item to `popup`. Submenus are created here and transferred to `popup` on success.
+fn append_item(popup: HMENU, item: &MenuItem) -> windows::core::Result<()> {
+    // SAFETY: `popup` is a live owned menu; labels are static null-terminated UTF-16 literals
+    // (or null for separators). AppendMenuW copies the label into the menu.
+    unsafe {
+        match *item {
+            MenuItem::Command(command, label) => AppendMenuW(popup, MF_STRING, command.id(), label),
+            MenuItem::Disabled(command, label) => AppendMenuW(
+                popup,
+                MENU_ITEM_FLAGS(MF_STRING.0 | MF_GRAYED.0),
+                command.id(),
+                label,
+            ),
+            MenuItem::Caption(label) => {
+                AppendMenuW(popup, MENU_ITEM_FLAGS(MF_STRING.0 | MF_GRAYED.0), 0, label)
+            }
+            MenuItem::Separator => AppendMenuW(popup, MF_SEPARATOR, 0, PCWSTR::null()),
+            MenuItem::OpenRecent => append_recent_submenu(popup),
+            MenuItem::Zoom => append_zoom_submenu(popup),
+        }
+    }
 }
 
 /// Owned Win32 accelerator table, destroyed when dropped.
@@ -327,8 +378,60 @@ impl Drop for Accelerators {
 /// Both follow from the order of `FILE_ITEMS`.
 const FILE_MENU_POSITION: i32 = 0;
 const OPEN_RECENT_POSITION: i32 = 2;
+/// Zero-based position of the View menu on the menu bar, of Zoom inside it, and of the zoom
+/// caption inside the Zoom submenu. They follow from the order of `MENUS`, `VIEW_ITEMS` and
+/// `ZOOM_ITEMS`.
+const VIEW_MENU_POSITION: i32 = 2;
+const ZOOM_MENU_POSITION: i32 = 0;
+const ZOOM_LABEL_POSITION: u32 = 4;
 
 /// Append the empty Open Recent submenu to `popup`. Ownership of the submenu passes to `popup`.
+/// Append the View → Zoom submenu. Its items come from `ZOOM_ITEMS`.
+fn append_zoom_submenu(popup: HMENU) -> windows::core::Result<()> {
+    // SAFETY: CreatePopupMenu takes no pointers and returns a new owned menu or an error.
+    let submenu = unsafe { CreatePopupMenu()? };
+    for item in ZOOM_ITEMS {
+        if let Err(error) = append_item(submenu, item) {
+            // SAFETY: `submenu` is not attached to any menu yet, so this function still owns it.
+            let _ = unsafe { DestroyMenu(submenu) };
+            return Err(error);
+        }
+    }
+    // SAFETY: `popup` and `submenu` are live owned menus; MF_POPUP transfers `submenu` to
+    // `popup` on success, and the label is a static null-terminated UTF-16 literal.
+    if let Err(error) = unsafe { AppendMenuW(popup, MF_POPUP, submenu.0 as usize, w!("&Zoom")) } {
+        // SAFETY: AppendMenuW failed, so `submenu` is not attached and is still owned here.
+        let _ = unsafe { DestroyMenu(submenu) };
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// Show the zoom percentage of the active document in the caption of View → Zoom.
+pub fn refresh_zoom_label(menu_bar: HMENU, percent: u16) -> Result<(), String> {
+    // SAFETY: GetSubMenu takes no pointers and returns a handle owned by `menu_bar`, or null.
+    let view_menu = unsafe { GetSubMenu(menu_bar, VIEW_MENU_POSITION) };
+    // SAFETY: as above, for the Zoom submenu inside the View menu.
+    let zoom_menu = unsafe { GetSubMenu(view_menu, ZOOM_MENU_POSITION) };
+    if view_menu.0.is_null() || zoom_menu.0.is_null() {
+        return Err("the View menu has no Zoom entry".to_string());
+    }
+
+    let label = to_wide_null(&ZoomLevel::from_percent(percent).label());
+    // SAFETY: `zoom_menu` is a live submenu and `label` is a live null-terminated buffer that
+    // ModifyMenuW copies. The caption has identifier 0 and stays greyed.
+    unsafe {
+        ModifyMenuW(
+            zoom_menu,
+            ZOOM_LABEL_POSITION,
+            MENU_ITEM_FLAGS(MF_BYPOSITION.0 | MF_STRING.0 | MF_GRAYED.0),
+            0,
+            PCWSTR(label.as_ptr()),
+        )
+    }
+    .map_err(|error| format!("failed to update zoom label: {error}"))
+}
+
 fn append_recent_submenu(popup: HMENU) -> windows::core::Result<()> {
     // SAFETY: CreatePopupMenu takes no pointers and returns a new owned menu or an error.
     let submenu = unsafe { CreatePopupMenu()? };
@@ -404,7 +507,10 @@ pub fn refresh_recent_menu(menu_bar: HMENU, paths: &[String]) -> Result<(), Stri
 
 #[cfg(test)]
 mod tests {
-    use super::{AcceleratorSpec, Command, ACCELERATOR_SPECS, FVIRTKEY, VK_F5};
+    use super::{
+        AcceleratorSpec, Command, MenuItem, ACCELERATOR_SPECS, FVIRTKEY, VK_0, VK_F5, VK_OEM_MINUS,
+        VK_OEM_PLUS, ZOOM_ITEMS, ZOOM_LABEL_POSITION,
+    };
     use std::collections::HashSet;
 
     #[test]
@@ -436,6 +542,30 @@ mod tests {
     }
 
     #[test]
+    fn zoom_shortcuts_are_control_plus_plus_minus_and_zero() {
+        let find = |command: Command| {
+            ACCELERATOR_SPECS
+                .iter()
+                .find(|spec| spec.command == command)
+                .map(|spec| (spec.flags.0, spec.key))
+                .expect("zoom command needs an accelerator")
+        };
+        let ctrl = super::FCONTROL.0 | FVIRTKEY.0;
+        assert_eq!(find(Command::ZoomIn), (ctrl, VK_OEM_PLUS.0));
+        assert_eq!(find(Command::ZoomOut), (ctrl, VK_OEM_MINUS.0));
+        assert_eq!(find(Command::RestoreDefaultZoom), (ctrl, VK_0.0));
+    }
+
+    #[test]
+    fn zoom_label_position_is_the_caption_inside_the_zoom_items() {
+        let caption = ZOOM_ITEMS
+            .iter()
+            .position(|item| matches!(item, MenuItem::Caption(_)))
+            .expect("the Zoom submenu needs a caption for the current level");
+        assert_eq!(caption as u32, ZOOM_LABEL_POSITION);
+    }
+
+    #[test]
     fn accelerator_shortcuts_are_unique_and_include_required_commands() {
         let mut keys = HashSet::new();
         for spec in ACCELERATOR_SPECS {
@@ -464,6 +594,9 @@ mod tests {
             Command::SelectAll,
             Command::GoToLine,
             Command::InsertDateTime,
+            Command::ZoomIn,
+            Command::ZoomOut,
+            Command::RestoreDefaultZoom,
             Command::DeleteNextWord,
             Command::DeletePreviousWord,
         ] {

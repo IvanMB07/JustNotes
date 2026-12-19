@@ -104,7 +104,7 @@ Implement each item as a separate bounded change. Do not batch the entire phase 
 4. [ ] (B2, implemented and automated on Linux where possible; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md) Go To Line: Edit menu item and Ctrl+G, native modal prompt, caret at the start of the requested line. Decision in ADR-0009.
 4b. [ ] (Open Recent, implemented as a separate block; pending Windows validation) File → Open Recent with the last 10 files, persisted in LocalAppData. Decision in ADR-0010.
 5. [ ] (B3, implemented and automated on Linux where possible; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md) F5 inserts the Windows regional short date and time at the caret. Select All already exists and is retained.
-6. [ ] Zoom controls. Evaluate the native EDIT control's font/message behavior and preserve per-document state.
+6. [ ] (B4, implemented and automated on Linux where possible; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md) View → Zoom with Zoom In, Zoom Out and Restore Default Zoom, 50% to 300% in 10-point steps, kept per document through the EDIT control's font.
 7. [ ] Optional word wrap. Evaluate whether changing EDIT styles requires control recreation; preserve content, selection, modified state, undo expectations and HWND mapping.
 8. [ ] Evaluate a compact status bar for line/column, encoding and EOL. Implement only if it adds clear value without crowding the editing surface.
 

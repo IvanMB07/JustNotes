@@ -181,3 +181,60 @@ cargo test --all-targets
 cargo check
 cargo build --release
 ```
+
+
+## B4 — Editor zoom (View → Zoom)
+
+Policy: the zoom is a percentage from 50% to 300%, moved in steps of 10 points from the default 100%. The level is stored on each `Document` (view state, not content, not saved). Each EDIT control has its own font: the system font with only its height scaled, cached per zoom level in `ZoomFonts` and freed when the window closes. Changing the zoom never changes the text, the undo history or the modified state. The zoom is kept for the session only.
+
+### Automated (Linux harness, observed)
+
+| ID | Criterion | Status |
+|---|---|---|
+| P3-B4-A01 | The default is 100%; zoom in and out move by exactly one step (10 points). | Automated |
+| P3-B4-A02 | Zoom in stops at 300% and zoom out stops at 50%, and repeated steps never leave that range. | Automated |
+| P3-B4-A03 | Restore Default returns 100% from any level. Out-of-range values are clamped. | Automated |
+| P3-B4-A04 | The font height is scaled with rounding away from zero, keeps its sign, and is unchanged at 100%. | Automated |
+| P3-B4-A05 | Every document constructor starts at 100%; changing the zoom does not mark the document modified or change its text; each document keeps its own zoom. | Automated |
+
+### Automated (Windows only, not run in the Linux harness)
+
+| ID | Criterion | Status |
+|---|---|---|
+| P3-B4-A06 | Ctrl+plus, Ctrl+minus and Ctrl+0 map to Zoom In, Zoom Out and Restore Default Zoom; the command identifiers are unique. | Written; runs on Windows |
+| P3-B4-A07 | The View → Zoom caption position matches the caption inside the Zoom items. | Written; runs on Windows |
+
+### Windows (manual, not yet run)
+
+| ID | Procedure | Expected |
+|---|---|---|
+| P3-B4-M01 | Press Ctrl+plus several times. | The text grows one step at a time, up to 300%. |
+| P3-B4-M02 | Press Ctrl+minus several times. | The text shrinks one step at a time, down to 50%. |
+| P3-B4-M03 | Keep pressing Ctrl+plus at 300% and Ctrl+minus at 50%. | Nothing changes beyond the limits and nothing errors. |
+| P3-B4-M04 | Press Ctrl+0. | The text returns to 100%. |
+| P3-B4-M05 | Use View → Zoom → Zoom In, Zoom Out and Restore Default Zoom. | Each item does the same as its shortcut. |
+| P3-B4-M06 | Type before a zoom change, change the zoom, then type again. | All text is intact and in order; Ctrl+Z still undoes the typing as before. |
+| P3-B4-M07 | Open two documents and set a different zoom in each. | Each document shows its own size. |
+| P3-B4-M08 | Switch repeatedly between the two tabs. | Each tab keeps its zoom; the caption in View → Zoom shows the active tab's level. |
+| P3-B4-M09 | Create a new tab after changing the zoom of another tab. | The new tab starts at 100%. |
+| P3-B4-M10 | Save, close and open the documents again. | The text is unchanged; the zoom is not saved in the file. |
+| P3-B4-M11 | Close tabs and then the application. | No error dialog and no unexpected behaviour. |
+| P3-B4-M12 | Open View → Zoom after changing the level. | The caption reads "Current zoom: N%" with the active document's level. |
+
+### Known limitations (B4)
+
+- The zoom is not remembered between sessions. New documents always start at 100%.
+- Ctrl plus the numeric keypad plus and minus are not bound. Only the main keyboard shortcuts in the specification are.
+- The text is shown with the system font scaled by height. Other font attributes are not changed, but the exact glyph shapes depend on the system font.
+- The Win32 code (`zoom_fonts.rs` and the menu and window changes) was written without a Windows compiler in this environment. The first Windows build is the first compile of this code.
+- The Ctrl+plus shortcut uses the OEM plus key. Keyboard layouts that place plus elsewhere must be checked manually (M01).
+
+### Commands to run on Windows
+
+```
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test --all-targets
+cargo check
+cargo build --release
+```
