@@ -102,6 +102,7 @@ impl Document {
             eol_mixed: false,
             zoom: ZoomLevel::DEFAULT,
             word_wrap: true,
+            font: None,
         }
     }
 
@@ -118,6 +119,7 @@ impl Document {
             eol_mixed: profile.is_some_and(|p| p.mixed),
             zoom: ZoomLevel::DEFAULT,
             word_wrap: true,
+            font: None,
         }
     }
 
