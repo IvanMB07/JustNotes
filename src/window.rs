@@ -42,6 +42,7 @@ use crate::find::{self, Direction};
 use crate::find_bar::{self, FindBar, SearchFields};
 use crate::find_bar_input::{self, BarButton, FieldKey};
 use crate::goto;
+use crate::icon;
 use crate::menu::{self, Accelerators, Command};
 use crate::recent::{self, RecentFiles};
 use crate::settings::{self, Settings};
@@ -111,6 +112,9 @@ pub fn run() -> Result<(), String> {
     let cursor = unsafe { LoadCursorW(None, IDC_ARROW) }
         .map_err(|error| format!("failed to load arrow cursor: {error}"))?;
 
+    // The icon is embedded in the executable and remains alive while the window class uses it.
+    let application_icon = icon::create()?;
+
     // Kept alive until after UnregisterClassW below; ThemeResources::drop deletes the brush.
     let theme = theme::ThemeResources::new()?;
 
@@ -121,12 +125,12 @@ pub fn run() -> Result<(), String> {
         cbClsExtra: 0,
         cbWndExtra: 0,
         hInstance: hinstance,
-        hIcon: HICON::default(),
+        hIcon: application_icon,
         hCursor: cursor,
         hbrBackground: theme.background_brush(),
         lpszMenuName: PCWSTR::null(),
         lpszClassName: WINDOW_CLASS_NAME,
-        hIconSm: HICON::default(),
+        hIconSm: application_icon,
     };
 
     // SAFETY: `window_class` is fully initialized and remains alive for the call; its WNDPROC,
@@ -135,6 +139,7 @@ pub fn run() -> Result<(), String> {
     if atom == 0 {
         // Called immediately after RegisterClassExW returned zero.
         let error = windows::core::Error::from_win32();
+        icon::destroy(application_icon);
         return Err(format!("failed to register window class: {error}"));
     }
 
@@ -144,6 +149,7 @@ pub fn run() -> Result<(), String> {
     // this class remain and the class can be safely unregistered.
     let unregister_result = unsafe { UnregisterClassW(WINDOW_CLASS_NAME, hinstance) }
         .map_err(|error| format!("failed to unregister window class: {error}"));
+    icon::destroy(application_icon);
 
     match (result, unregister_result) {
         (Err(error), Err(cleanup_error)) => Err(format!("{error}; additionally {cleanup_error}")),
