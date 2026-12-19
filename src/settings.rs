@@ -252,8 +252,10 @@ mod tests {
     #[test]
     fn custom_default_font_round_trips_and_is_inherited_only_by_new_documents() {
         let font = EditorFont::new("Consolas", 14).unwrap();
-        let mut configured = Settings::default();
-        configured.default_font = Some(font);
+        let configured = Settings {
+            default_font: Some(font),
+            ..Settings::default()
+        };
 
         let parsed = Settings::from_text(&configured.to_text());
         assert_eq!(parsed.default_font, Some(font));
