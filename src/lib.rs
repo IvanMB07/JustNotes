@@ -12,6 +12,7 @@ pub mod find;
 pub mod find_bar;
 pub mod find_bar_input;
 pub mod font;
+pub mod icon;
 pub mod goto;
 pub mod menu;
 pub mod recent;
