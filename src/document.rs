@@ -3,8 +3,8 @@
 use std::num::NonZeroU64;
 use std::path::PathBuf;
 
-use crate::zoom::ZoomLevel;
 use crate::font::EditorFont;
+use crate::zoom::ZoomLevel;
 
 /// Stable, opaque identifier for a document registered in `AppState`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
