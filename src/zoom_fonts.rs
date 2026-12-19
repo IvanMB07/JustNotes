@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::ptr::null_mut;
 
 use windows::Win32::Graphics::Gdi::{
-    CreateFontIndirectW, DeleteObject, DEFAULT_CHARSET, FW_BOLD, HFONT, HGDIOBJ, LOGFONTW,
-    OUT_TT_PRECIS,
+    CreateCompatibleDC, CreateFontIndirectW, DeleteDC, DeleteObject, GetTextFaceW,
+    SelectObject, DEFAULT_CHARSET, FW_BOLD, HDC, HFONT, HGDIOBJ, LOGFONTW, OUT_TT_PRECIS,
 };
 
 use crate::font::EditorFont;
@@ -48,13 +48,62 @@ impl ZoomFonts {
         }
 
         // SAFETY: logfont is fully initialized and remains alive for this synchronous call.
-        let font = unsafe { CreateFontIndirectW(&logfont) };
+        let mut font = unsafe { CreateFontIndirectW(&logfont) };
         if font.0.is_null() {
             return Err(format!("failed to create the editor font at {percent}%"));
         }
+
+        if let Some(profile) = profile {
+            if !font_matches_family(font, &profile.family()) {
+                // GDI silently substitutes unavailable families. Fall back to the native EDIT
+                // font at 100%, or to the legacy scalable font at another zoom level.
+                // SAFETY: font was created above and is not selected into any persistent DC.
+                let _ = unsafe { DeleteObject(HGDIOBJ(font.0)) };
+                if percent == DEFAULT_ZOOM {
+                    return Ok(HFONT(null_mut()));
+                }
+                let mut fallback = base_logfont();
+                fallback.lfHeight = scaled_font_height(fallback.lfHeight, percent);
+                // SAFETY: fallback is fully initialized and lives through this synchronous call.
+                font = unsafe { CreateFontIndirectW(&fallback) };
+                if font.0.is_null() {
+                    return Err(format!("failed to create fallback editor font at {percent}%"));
+                }
+            }
+        }
+
         self.fonts.insert(key, font);
         Ok(font)
     }
+}
+
+fn font_matches_family(font: HFONT, expected: &str) -> bool {
+    // SAFETY: a null input creates a memory DC compatible with the display.
+    let dc = unsafe { CreateCompatibleDC(HDC::default()) };
+    if dc.0.is_null() {
+        return false;
+    }
+    // SAFETY: font is a live HFONT created by this module; dc is a live memory DC.
+    let previous = unsafe { SelectObject(dc, HGDIOBJ(font.0)) };
+    if previous.0.is_null() || previous.0 as isize == -1 {
+        // SAFETY: dc was created above and has no selected application-owned objects.
+        let _ = unsafe { DeleteDC(dc) };
+        return false;
+    }
+    let mut buffer = [0u16; 64];
+    // SAFETY: buffer is writable and large enough for a LOGFONT family name.
+    let length = unsafe { GetTextFaceW(dc, Some(&mut buffer)) };
+    // SAFETY: restore the original object before deleting the DC or its selected font.
+    let _ = unsafe { SelectObject(dc, previous) };
+    // SAFETY: dc was created above and is no longer needed.
+    let _ = unsafe { DeleteDC(dc) };
+    if length <= 0 {
+        return false;
+    }
+    let actual = String::from_utf16_lossy(&buffer[..(length as usize).min(buffer.len())])
+        .trim_end_matches('\\0')
+        .to_string();
+    actual.eq_ignore_ascii_case(expected)
 }
 
 fn custom_logfont(font: EditorFont) -> LOGFONTW {
