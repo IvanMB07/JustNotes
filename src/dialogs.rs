@@ -291,7 +291,7 @@ pub enum SearchDialogMode {
 
 /// The text and options of the Find and Replace dialogs. The window keeps the last values, so the
 /// next dialog and F3 use them.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchFields {
     pub find: String,
     pub replace: String,
@@ -299,6 +299,19 @@ pub struct SearchFields {
     pub wrap_around: bool,
     /// Find dialog only: search backward instead of forward.
     pub search_up: bool,
+}
+
+impl Default for SearchFields {
+    /// Wrap around is on, so a search typed at the end of the text still finds earlier matches.
+    fn default() -> Self {
+        Self {
+            find: String::new(),
+            replace: String::new(),
+            match_case: false,
+            wrap_around: true,
+            search_up: false,
+        }
+    }
 }
 
 /// The button the user pressed in a Find or Replace dialog.
