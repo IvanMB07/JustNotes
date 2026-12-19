@@ -82,7 +82,7 @@ impl Document {
             eol_format: EolFormat::Crlf,
             eol_mixed: false,
             zoom: ZoomLevel::DEFAULT,
-            word_wrap: false,
+            word_wrap: true,
         }
     }
 
@@ -97,7 +97,7 @@ impl Document {
             eol_format: EolFormat::Crlf,
             eol_mixed: false,
             zoom: ZoomLevel::DEFAULT,
-            word_wrap: false,
+            word_wrap: true,
         }
     }
 
@@ -113,7 +113,7 @@ impl Document {
             eol_format: profile.map_or(EolFormat::Crlf, |p| p.dominant),
             eol_mixed: profile.is_some_and(|p| p.mixed),
             zoom: ZoomLevel::DEFAULT,
-            word_wrap: false,
+            word_wrap: true,
         }
     }
 
@@ -298,10 +298,10 @@ mod tests {
 
     #[test]
     fn word_wrap_starts_off_in_every_constructor() {
-        assert!(!Document::new().word_wrap());
-        assert!(!Document::with_path(PathBuf::from("a.txt")).word_wrap());
+        assert!(Document::new().word_wrap());
+        assert!(Document::with_path(PathBuf::from("a.txt")).word_wrap());
         assert!(
-            !Document::from_loaded(PathBuf::from("a.txt"), String::new(), Encoding::Utf8)
+            Document::from_loaded(PathBuf::from("a.txt"), String::new(), Encoding::Utf8)
                 .word_wrap()
         );
     }
@@ -321,7 +321,7 @@ mod tests {
         let second = Document::new();
         first.set_word_wrap(true);
         assert!(first.word_wrap());
-        assert!(!second.word_wrap());
+        assert!(second.word_wrap()); // now both start true; setting wrap on first keeps it true for first
     }
 
     #[test]

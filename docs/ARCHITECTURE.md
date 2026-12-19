@@ -114,7 +114,7 @@ The ordered document collection is the logical tab order. Native tab indices are
 | `src/stamp.rs` | Pure F5 stamp rules: joining the date and time, reading Win32 format results |
 | `src/clock.rs` | Win32 local date and time in the user's short formats (F5) |
 | `src/zoom.rs` | Pure zoom rules: 50% to 300% in 10-point steps, default 100%, font height scaling |
-| `src/zoom_fonts.rs` | Win32 font cache for the zoom levels, freed when the window closes |
+| `src/zoom_fonts.rs` | Win32 Tahoma Bold font cache for zoomed levels; 100% restores the stock EDIT font; freed when the window closes |
 | `src/wrap.rs` | Pure EDIT style rule for word wrap (removes horizontal scrolling when wrap is on) |
 | `src/recent.rs` | Open Recent history: ordering, limits, text format, load and save (ADR-0010) |
 | `src/menu.rs` | Menus, commands and accelerators |

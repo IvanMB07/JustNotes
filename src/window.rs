@@ -17,6 +17,7 @@ use windows::Win32::UI::Controls::{
     TCS_FOCUSNEVER, TCS_TABS,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
     GetClassLongPtrW, GetClientRect, GetMenu, GetMessageW, GetWindowLongPtrW, IsWindow,
@@ -26,9 +27,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_WANTRETURN,
     GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HICON, HMENU, IDC_ARROW, MSG, SW_HIDE,
     SW_SHOWNORMAL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT,
-    WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_GETTEXT, WM_GETTEXTLENGTH, WM_NCDESTROY, WM_NOTIFY,
-    WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES,
-    WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_GETTEXT, WM_GETTEXTLENGTH, WM_MOUSEWHEEL,
+    WM_NCDESTROY, WM_NOTIFY, WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_UNDO,
+    WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_TABSTOP,
+    WS_VISIBLE, WS_VSCROLL,
 };
 
 use crate::app::{confirm_modified_document, AppState};
@@ -43,7 +45,7 @@ use crate::tabs::TabsState;
 use crate::theme;
 use crate::win32::to_wide_null;
 use crate::wrap;
-use crate::zoom::ZoomLevel;
+use crate::zoom::{ZoomLevel, WHEEL_DELTA};
 use crate::zoom_fonts::ZoomFonts;
 
 const WINDOW_CLASS_NAME: PCWSTR = w!("JustNotesMainWindow");
@@ -53,6 +55,10 @@ const WINDOW_HEIGHT: i32 = 600;
 const EDIT_CONTROL_ID: usize = 100;
 const TAB_CONTROL_ID: usize = 101;
 const NEW_TAB_BUTTON_ID: usize = 102;
+/// `MK_CONTROL` from Winuser.h: bit set in the low word of `WM_MOUSEWHEEL` wParam.
+const MK_CONTROL_WPARAM: usize = 0x0008;
+/// Subclass identifier for the wheel handler installed on every EDIT control.
+const EDIT_SUBCLASS_ID: usize = 1;
 const TAB_HEIGHT: i32 = 28;
 const NEW_TAB_BUTTON_WIDTH: i32 = 32;
 const NEW_TAB_BUTTON_GAP: i32 = 4;
@@ -77,6 +83,8 @@ struct WindowState {
     recent_path: Option<std::path::PathBuf>,
     /// Zoom fonts shared by every document's EDIT control (Phase 3, B4).
     zoom_fonts: ZoomFonts,
+    /// Partial wheel rotation carried to the next Ctrl+wheel message.
+    wheel_remainder: i32,
 }
 
 /// Run the native JustNotes application until the main window closes.
@@ -247,7 +255,7 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
     }
 
     let tab_hwnd = create_tab_control(hwnd, hinstance)?;
-    let edit_hwnd = create_edit_control(hwnd, hinstance, false)?;
+    let edit_hwnd = create_edit_control(hwnd, hinstance, true)?;
     let new_tab_button_hwnd = create_new_tab_button(hwnd, hinstance)?;
     let menu_bar = menu::create_menu_bar()?;
     // SAFETY: `hwnd` is the live main window and `menu_bar` is a valid owned menu handle.
@@ -279,6 +287,7 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
             recent,
             recent_path,
             zoom_fonts: ZoomFonts::new(),
+            wheel_remainder: 0,
         }),
     )?;
     sync_recent_menu(hwnd);
@@ -330,7 +339,7 @@ fn create_edit_control(
     // SAFETY: `parent` is the live main window; "EDIT" and the empty title are static
     // null-terminated UTF-16 literals; the module instance is valid; the child control ID is
     // passed as the menu handle; no creation data is needed.
-    unsafe {
+    let edit = unsafe {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             w!("EDIT"),
@@ -346,7 +355,45 @@ fn create_edit_control(
             None,
         )
     }
-    .map_err(|error| format!("failed to create EDIT control: {error}"))
+    .map_err(|error| format!("failed to create EDIT control: {error}"))?;
+    // SAFETY: `edit` is a live child on this UI thread, `edit_subclass_proc` has the
+    // SUBCLASSPROC signature, and the reference data is only read while the control lives.
+    if !unsafe {
+        SetWindowSubclass(
+            edit,
+            Some(edit_subclass_proc),
+            EDIT_SUBCLASS_ID,
+            parent.0 as usize,
+        )
+    }
+    .as_bool()
+    {
+        // SAFETY: `edit` was just created and is not registered anywhere; roll it back.
+        let _ = unsafe { DestroyWindow(edit) };
+        return Err("failed to install mouse wheel handler on EDIT control".to_string());
+    }
+    Ok(edit)
+}
+
+unsafe extern "system" fn edit_subclass_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    uid: usize,
+    refdata: usize,
+) -> LRESULT {
+    if msg == WM_MOUSEWHEEL && uid == EDIT_SUBCLASS_ID && refdata != 0 {
+        let main_hwnd = HWND(refdata as *mut c_void);
+        if let Some(delta) = ctrl_wheel_delta(wparam) {
+            apply_wheel_zoom(main_hwnd, delta);
+            return LRESULT(0);
+        }
+        reset_wheel_remainder(main_hwnd);
+    }
+    // SAFETY: `hwnd` is the live EDIT control Windows passed to this subclass; comctl32 owns
+    // the chain and DefSubclassProc forwards the unchanged parameters to the next procedure.
+    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
 }
 
 fn create_new_tab_button(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String> {
@@ -600,6 +647,17 @@ fn run_message_loop(hwnd: HWND, accelerators: &Accelerators) -> Result<(), Strin
         }
         if result.0 == 0 {
             return Ok(());
+        }
+
+        // WM_MOUSEWHEEL goes to the focus window (normally the EDIT, which scrolls on it),
+        // not the window under the cursor. Handle Ctrl+wheel here so it zooms the active
+        // document whatever child has focus; without Ctrl, pass the wheel through unchanged.
+        if message.message == WM_MOUSEWHEEL {
+            if let Some(delta) = ctrl_wheel_delta(message.wParam) {
+                apply_wheel_zoom(hwnd, delta);
+                continue;
+            }
+            reset_wheel_remainder(hwnd);
         }
 
         // SAFETY: `hwnd` is the live main window, `accelerators` owns a live accelerator table,
@@ -1418,6 +1476,34 @@ fn go_to_line(hwnd: HWND) {
     }
 }
 
+/// Ctrl+wheel rotation from a `WM_MOUSEWHEEL` wParam, or `None` when Ctrl is not held. The
+/// low word carries `MK_CONTROL`; the high word is a signed 16-bit delta in wheel units.
+fn ctrl_wheel_delta(wparam: WPARAM) -> Option<i32> {
+    if wparam.0 & MK_CONTROL_WPARAM == 0 {
+        return None;
+    }
+    Some(i32::from((wparam.0 >> 16) as i16))
+}
+
+/// Apply complete wheel detents from `delta` to the active document's zoom level.
+/// Apply complete wheel detents from `delta` to the active document's zoom level.
+fn apply_wheel_zoom(hwnd: HWND, delta: i32) {
+    let steps = delta / WHEEL_DELTA;
+    if steps > 0 {
+        for _ in 0..steps.unsigned_abs() {
+            change_zoom(hwnd, ZoomLevel::zoom_in);
+        }
+    } else if steps < 0 {
+        for _ in 0..(-steps).unsigned_abs() {
+            change_zoom(hwnd, ZoomLevel::zoom_out);
+        }
+    }
+}
+
+fn reset_wheel_remainder(hwnd: HWND) {
+    let _ = with_state(hwnd, |state| state.wheel_remainder = 0);
+}
+
 /// Change the active document's zoom one step, or back to the default. The level is stored on
 /// the document, so each tab keeps its own zoom; the text and the modified state are untouched.
 fn change_zoom(hwnd: HWND, step: fn(ZoomLevel) -> ZoomLevel) {
@@ -1461,8 +1547,8 @@ fn apply_document_zoom(hwnd: HWND, doc_id: crate::document::DocumentId) {
         None => return,
     };
     // SAFETY: `edit` is the live EDIT control of this document. WM_SETFONT takes the font handle
-    // in wParam; the font belongs to the window's ZoomFonts cache, which outlives the control.
-    // LPARAM TRUE redraws the control.
+    // in wParam (null restores the EDIT control's stock font); the font belongs to the window's
+    // ZoomFonts cache, which outlives the control. LPARAM TRUE redraws the control.
     let _ = unsafe { SendMessageW(edit, WM_SETFONT, WPARAM(font.0 as usize), LPARAM(1)) };
     sync_zoom_menu(hwnd, percent);
 }
@@ -2116,6 +2202,17 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             }
             LRESULT(0)
         }
+        WM_MOUSEWHEEL => {
+            if let Some(delta) = ctrl_wheel_delta(wparam) {
+                apply_wheel_zoom(hwnd, delta);
+                LRESULT(0)
+            } else {
+                reset_wheel_remainder(hwnd);
+                // SAFETY: `hwnd` is the live window receiving this message; without Ctrl the
+                // wheel keeps its default handling (propagation/scrolling).
+                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+            }
+        }
         WM_COMMAND => handle_command_message(hwnd, msg, wparam, lparam),
         WM_NOTIFY if lparam.0 != 0 => {
             // SAFETY: non-null lparam points to the NMHDR supplied by the control for WM_NOTIFY.
@@ -2199,8 +2296,9 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_edit_change, classify_command_message, edit_styles_are_exclusive, new_tab_bar_layout,
-        word_delete_range, WindowCommand, WordDeleteDirection, EDIT_CONTROL_ID, NEW_TAB_BUTTON_ID,
+        apply_edit_change, classify_command_message, ctrl_wheel_delta, edit_styles_are_exclusive,
+        new_tab_bar_layout, word_delete_range, WindowCommand, WordDeleteDirection, EDIT_CONTROL_ID,
+        NEW_TAB_BUTTON_ID,
     };
     use crate::app::AppState;
     use crate::document::Document;
@@ -2335,6 +2433,20 @@ mod tests {
             classify_command_message(WPARAM(9999), LPARAM(0)),
             WindowCommand::Unhandled
         );
+    }
+
+    #[test]
+    fn ctrl_wheel_wparam_identifies_ctrl_and_signed_delta() {
+        const CTRL: usize = 0x0008;
+        let wheel_param = |ctrl: bool, delta: i16| {
+            let flags = if ctrl { CTRL } else { 0 };
+            WPARAM(flags | ((delta as u16 as usize) << 16))
+        };
+        assert_eq!(ctrl_wheel_delta(wheel_param(true, 120)), Some(120));
+        assert_eq!(ctrl_wheel_delta(wheel_param(true, -120)), Some(-120));
+        assert_eq!(ctrl_wheel_delta(wheel_param(true, 30)), Some(30));
+        assert_eq!(ctrl_wheel_delta(wheel_param(false, 120)), None);
+        assert_eq!(ctrl_wheel_delta(WPARAM(0)), None);
     }
 
     #[test]

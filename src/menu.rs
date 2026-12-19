@@ -4,8 +4,8 @@ use windows::core::{w, PCWSTR};
 
 use crate::zoom::ZoomLevel;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    VK_0, VK_A, VK_BACK, VK_C, VK_DELETE, VK_F5, VK_G, VK_N, VK_O, VK_OEM_MINUS, VK_OEM_PLUS, VK_S,
-    VK_V, VK_W, VK_X, VK_Y, VK_Z,
+    VK_0, VK_A, VK_ADD, VK_BACK, VK_C, VK_DELETE, VK_F5, VK_G, VK_N, VK_O, VK_OEM_MINUS,
+    VK_OEM_PLUS, VK_S, VK_SUBTRACT, VK_V, VK_W, VK_X, VK_Y, VK_Z,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CheckMenuItem, CreateAcceleratorTableW, CreateMenu, CreatePopupMenu, DeleteMenu,
@@ -252,9 +252,24 @@ const ACCELERATOR_SPECS: &[AcceleratorSpec] = &[
         key: VK_OEM_PLUS.0,
     },
     AcceleratorSpec {
+        command: Command::ZoomIn,
+        flags: CTRL_SHIFT,
+        key: VK_OEM_PLUS.0,
+    },
+    AcceleratorSpec {
+        command: Command::ZoomIn,
+        flags: CTRL,
+        key: VK_ADD.0,
+    },
+    AcceleratorSpec {
         command: Command::ZoomOut,
         flags: CTRL,
         key: VK_OEM_MINUS.0,
+    },
+    AcceleratorSpec {
+        command: Command::ZoomOut,
+        flags: CTRL,
+        key: VK_SUBTRACT.0,
     },
     AcceleratorSpec {
         command: Command::RestoreDefaultZoom,
@@ -538,10 +553,11 @@ pub fn refresh_recent_menu(menu_bar: HMENU, paths: &[String]) -> Result<(), Stri
 #[cfg(test)]
 mod tests {
     use super::{
-        AcceleratorSpec, Command, MenuItem, ACCELERATOR_SPECS, FVIRTKEY, VK_0, VK_F5, VK_OEM_MINUS,
-        VK_OEM_PLUS, ZOOM_ITEMS, ZOOM_LABEL_POSITION,
+        AcceleratorSpec, Command, MenuItem, ACCELERATOR_SPECS, FCONTROL, FSHIFT, FVIRTKEY, VK_0,
+        VK_F5, VK_OEM_MINUS, VK_OEM_PLUS, ZOOM_ITEMS, ZOOM_LABEL_POSITION,
     };
     use std::collections::HashSet;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ADD, VK_SUBTRACT};
 
     #[test]
     fn command_ids_are_unique_and_round_trip() {
@@ -576,14 +592,44 @@ mod tests {
         let find = |command: Command| {
             ACCELERATOR_SPECS
                 .iter()
-                .find(|spec| spec.command == command)
+                .filter(|spec| spec.command == command)
                 .map(|spec| (spec.flags.0, spec.key))
-                .expect("zoom command needs an accelerator")
+                .collect::<Vec<_>>()
         };
-        let ctrl = super::FCONTROL.0 | FVIRTKEY.0;
-        assert_eq!(find(Command::ZoomIn), (ctrl, VK_OEM_PLUS.0));
-        assert_eq!(find(Command::ZoomOut), (ctrl, VK_OEM_MINUS.0));
-        assert_eq!(find(Command::RestoreDefaultZoom), (ctrl, VK_0.0));
+        let ctrl = FCONTROL.0 | FVIRTKEY.0;
+        let zoom_in = find(Command::ZoomIn);
+        assert!(
+            zoom_in.contains(&(ctrl, VK_OEM_PLUS.0)),
+            "Zoom In must work where the plus key needs no Shift"
+        );
+        assert!(
+            zoom_in.contains(&(ctrl | FSHIFT.0, VK_OEM_PLUS.0)),
+            "Zoom In must also work where plus is typed with Shift"
+        );
+        assert_eq!(
+            find(Command::ZoomOut),
+            vec![(ctrl, VK_OEM_MINUS.0), (ctrl, VK_SUBTRACT.0)]
+        );
+        assert_eq!(find(Command::RestoreDefaultZoom), vec![(ctrl, VK_0.0)]);
+    }
+
+    #[test]
+    fn zoom_includes_numpad_add_and_subtract_with_control() {
+        let has_spec = |command: Command, key: u16| {
+            ACCELERATOR_SPECS.iter().any(|spec| {
+                spec.command == command
+                    && spec.flags.0 == (FCONTROL.0 | FVIRTKEY.0)
+                    && spec.key == key
+            })
+        };
+        assert!(
+            has_spec(Command::ZoomIn, VK_ADD.0),
+            "Ctrl+numpad + must zoom in"
+        );
+        assert!(
+            has_spec(Command::ZoomOut, VK_SUBTRACT.0),
+            "Ctrl+numpad - must zoom out"
+        );
     }
 
     #[test]

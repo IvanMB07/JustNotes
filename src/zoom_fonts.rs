@@ -1,41 +1,46 @@
 //! Win32 font cache for the editor zoom (View → Zoom, Phase 3 B4).
 //!
-//! The font for a zoom level is the default UI font (a scalable vector font) with only its height
-//! scaled. The stock SYSTEM_FONT can be a raster font, which GDI does not scale by height, so
-//! zooming it had no visible effect. Fonts are created on first use, shared by every document
-//! at that zoom, and deleted when the cache is dropped.
+//! At 100% the EDIT control keeps its stock SYSTEM_FONT, which can be a raster font that GDI
+//! does not scale by height. Other zoom levels use a scalable Tahoma bold font whose metrics
+//! match that default and whose height is scaled. Fonts are created on first use, shared by
+//! every document at that zoom, and deleted when the cache is dropped.
 
 use std::collections::HashMap;
-use std::ffi::c_void;
-use std::mem::size_of;
+use std::ptr::null_mut;
 
 use windows::Win32::Graphics::Gdi::{
-    CreateFontIndirectW, DeleteObject, GetObjectW, GetStockObject, DEFAULT_GUI_FONT, HFONT,
-    HGDIOBJ, LOGFONTW,
+    CreateFontIndirectW, DeleteObject, DEFAULT_CHARSET, FW_BOLD, HFONT, HGDIOBJ, LOGFONTW,
+    OUT_TT_PRECIS,
 };
 
-use crate::zoom::scaled_font_height;
+use crate::zoom::{scaled_font_height, DEFAULT_ZOOM};
+
+/// Base height of the scalable font. At this height Tahoma bold is within one pixel of the
+/// stock SYSTEM_FONT's cell height, ascent and line width on a standard display.
+const BASE_FONT_HEIGHT: i32 = -13;
 
 /// Fonts for zoom percentages, created on demand and owned by this cache.
 #[derive(Default)]
 pub struct ZoomFonts {
-    /// The UI font's description, read once and scaled for every zoom level.
-    base: Option<LOGFONTW>,
     fonts: HashMap<u16, HFONT>,
 }
 
 impl ZoomFonts {
-    /// An empty cache. No Win32 font is created until the first `font_for` call.
+    /// An empty cache. No Win32 font is created until the first non-default zoom is used.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// The font for `percent`, created and cached on first use.
+    /// The font for `percent`, created and cached on first use. The null handle at 100%
+    /// restores the EDIT control's stock font.
     pub fn font_for(&mut self, percent: u16) -> Result<HFONT, String> {
+        if percent == DEFAULT_ZOOM {
+            return Ok(HFONT(null_mut()));
+        }
         if let Some(&font) = self.fonts.get(&percent) {
             return Ok(font);
         }
-        let mut logfont = self.base_logfont()?;
+        let mut logfont = base_logfont();
         logfont.lfHeight = scaled_font_height(logfont.lfHeight, percent);
         // SAFETY: `logfont` is a fully initialized LOGFONTW that lives for the call;
         // CreateFontIndirectW reads it synchronously and copies what it needs.
@@ -46,29 +51,20 @@ impl ZoomFonts {
         self.fonts.insert(percent, font);
         Ok(font)
     }
+}
 
-    fn base_logfont(&mut self) -> Result<LOGFONTW, String> {
-        if let Some(base) = self.base {
-            return Ok(base);
-        }
-        // SAFETY: LOGFONTW is plain data (integers and arrays of u16), so the all-zero value is
-        // valid; GetObjectW overwrites it completely before it is read.
-        let mut logfont: LOGFONTW = unsafe { std::mem::zeroed() };
-        // SAFETY: DEFAULT_GUI_FONT is a stock object that is never deleted by the caller. GetObjectW
-        // writes at most size_of::<LOGFONTW>() bytes into `logfont`, which lives for the call.
-        let copied = unsafe {
-            GetObjectW(
-                GetStockObject(DEFAULT_GUI_FONT),
-                size_of::<LOGFONTW>() as i32,
-                Some(&mut logfont as *mut LOGFONTW as *mut c_void),
-            )
-        };
-        if copied == 0 {
-            return Err("failed to read the default UI font".to_string());
-        }
-        self.base = Some(logfont);
-        Ok(logfont)
+fn base_logfont() -> LOGFONTW {
+    let mut logfont = LOGFONTW {
+        lfHeight: BASE_FONT_HEIGHT,
+        lfWeight: FW_BOLD.0 as i32,
+        lfCharSet: DEFAULT_CHARSET,
+        lfOutPrecision: OUT_TT_PRECIS,
+        ..LOGFONTW::default()
+    };
+    for (slot, unit) in logfont.lfFaceName.iter_mut().zip("Tahoma".encode_utf16()) {
+        *slot = unit;
     }
+    logfont
 }
 
 impl Drop for ZoomFonts {
@@ -79,5 +75,61 @@ impl Drop for ZoomFonts {
             // control still uses these fonts.
             let _ = unsafe { DeleteObject(HGDIOBJ(font.0)) };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ZoomFonts, HGDIOBJ, LOGFONTW};
+    use crate::zoom::DEFAULT_ZOOM;
+    use std::ffi::c_void;
+    use std::mem::size_of;
+    use windows::Win32::Graphics::Gdi::{GetObjectW, FW_BOLD};
+
+    #[test]
+    fn default_zoom_uses_the_native_control_font() {
+        let mut fonts = ZoomFonts::new();
+        let font = fonts
+            .font_for(DEFAULT_ZOOM)
+            .expect("100% needs no custom font");
+        assert!(
+            font.0.is_null(),
+            "100% must restore the EDIT control's stock font"
+        );
+        assert!(
+            fonts.fonts.is_empty(),
+            "100% must not allocate a custom font"
+        );
+    }
+
+    #[test]
+    fn zoomed_font_is_scaled_tahoma_bold_and_cached() {
+        let mut fonts = ZoomFonts::new();
+        let first = fonts.font_for(110).expect("110% needs a custom font");
+        let second = fonts
+            .font_for(110)
+            .expect("cached 110% font must be returned");
+        assert_eq!(first.0, second.0, "same zoom level must share one HFONT");
+
+        let mut logfont = LOGFONTW::default();
+        // SAFETY: `first` is a live HFONT owned by `fonts`; GetObjectW writes at most
+        // size_of::<LOGFONTW>() bytes into `logfont`, which is a valid writable buffer.
+        let copied = unsafe {
+            GetObjectW(
+                HGDIOBJ(first.0),
+                size_of::<LOGFONTW>() as i32,
+                Some(&mut logfont as *mut LOGFONTW as *mut c_void),
+            )
+        };
+        assert_eq!(copied, size_of::<LOGFONTW>() as i32);
+        assert_eq!(logfont.lfHeight, -14, "110% scales the -13 base height");
+        assert_eq!(logfont.lfWeight, FW_BOLD.0 as i32);
+        let face = logfont
+            .lfFaceName
+            .iter()
+            .copied()
+            .take_while(|&unit| unit != 0)
+            .collect::<Vec<_>>();
+        assert_eq!(String::from_utf16_lossy(&face), "Tahoma");
     }
 }

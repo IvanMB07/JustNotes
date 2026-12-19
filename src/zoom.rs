@@ -11,6 +11,18 @@ pub const MIN_ZOOM: u16 = 50;
 pub const MAX_ZOOM: u16 = 300;
 /// Constant distance between two adjacent zoom levels, in percentage points.
 pub const ZOOM_STEP: u16 = 10;
+/// Win32 `WHEEL_DELTA`: one mouse wheel detent in `WM_MOUSEWHEEL` delta units.
+pub const WHEEL_DELTA: i32 = 120;
+
+/// Add `delta` to `remainder` and return how many whole wheel detents it completes. A
+/// positive count zooms in and a negative count zooms out; any partial detent is kept in
+/// `remainder` so fine-resolution wheels accumulate the same way native scrolling does.
+pub fn wheel_steps(delta: i32, remainder: &mut i32) -> i32 {
+    let total = *remainder + delta;
+    let steps = total / WHEEL_DELTA;
+    *remainder = total - steps * WHEEL_DELTA;
+    steps
+}
 
 /// A zoom percentage that is always within `MIN_ZOOM..=MAX_ZOOM`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,7 +81,10 @@ pub fn scaled_font_height(base_height: i32, percent: u16) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{scaled_font_height, ZoomLevel, DEFAULT_ZOOM, MAX_ZOOM, MIN_ZOOM, ZOOM_STEP};
+    use super::{
+        scaled_font_height, wheel_steps, ZoomLevel, DEFAULT_ZOOM, MAX_ZOOM, MIN_ZOOM, WHEEL_DELTA,
+        ZOOM_STEP,
+    };
 
     #[test]
     fn default_level_is_one_hundred_percent() {
@@ -169,5 +184,30 @@ mod tests {
     #[test]
     fn scaling_leaves_the_default_size_marker_alone() {
         assert_eq!(scaled_font_height(0, 200), 0);
+    }
+
+    #[test]
+    fn wheel_delta_accumulates_into_whole_detent_steps() {
+        let mut remainder = 0;
+        assert_eq!(wheel_steps(WHEEL_DELTA, &mut remainder), 1);
+        assert_eq!(remainder, 0);
+        assert_eq!(wheel_steps(-WHEEL_DELTA, &mut remainder), -1);
+        assert_eq!(remainder, 0);
+        assert_eq!(wheel_steps(60, &mut remainder), 0);
+        assert_eq!(wheel_steps(60, &mut remainder), 1);
+        assert_eq!(wheel_steps(-60, &mut remainder), 0);
+        assert_eq!(wheel_steps(-60, &mut remainder), -1);
+        assert_eq!(remainder, 0);
+    }
+
+    #[test]
+    fn wheel_delta_handles_multiple_steps_and_partial_remainder() {
+        let mut remainder = 0;
+        assert_eq!(wheel_steps(2 * WHEEL_DELTA + 30, &mut remainder), 2);
+        assert_eq!(remainder, 30);
+        assert_eq!(wheel_steps(-WHEEL_DELTA - 30, &mut remainder), -1);
+        assert_eq!(remainder, 0);
+        assert_eq!(wheel_steps(i16::MIN as i32, &mut remainder), -273);
+        assert_eq!(remainder, -8);
     }
 }

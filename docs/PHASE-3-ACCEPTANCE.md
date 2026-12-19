@@ -185,7 +185,7 @@ cargo build --release
 
 ## B4 — Editor zoom (View → Zoom)
 
-Policy: the zoom is a percentage from 50% to 300%, moved in steps of 10 points from the default 100%. The level is stored on each `Document` (view state, not content, not saved). Each EDIT control has its own font: the default UI font (`DEFAULT_GUI_FONT`, a scalable vector font) with only its height scaled, cached per zoom level in `ZoomFonts` and freed when the window closes. The stock `SYSTEM_FONT` is not used because it can be a raster font that GDI does not scale by height. Changing the zoom never changes the text, the undo history or the modified state. The zoom is kept for the session only.
+Policy: the zoom is a percentage from 50% to 300%, moved in steps of 10 points from the default 100%. The level is stored on each `Document` (view state, not content, not saved). At 100% the EDIT control uses its stock `SYSTEM_FONT` and no custom font is created. Other levels use a scalable Tahoma Bold font (base `lfHeight = -13`, with metrics matched to the stock control font) scaled by height, cached per zoom level in `ZoomFonts` and deleted when the window closes. The stock `SYSTEM_FONT` is not used for zoomed levels because it can be a raster font that GDI does not scale by height. Changing the zoom never changes the text, the undo history or the modified state. The zoom is kept for the session only.
 
 ### Automated (Linux harness, observed)
 
@@ -197,14 +197,16 @@ Policy: the zoom is a percentage from 50% to 300%, moved in steps of 10 points f
 | P3-B4-A04 | The font height is scaled with rounding away from zero, keeps its sign, and is unchanged at 100%. | Automated |
 | P3-B4-A05 | Every document constructor starts at 100%; changing the zoom does not mark the document modified or change its text; each document keeps its own zoom. | Automated |
 
-### Automated (Windows only, not run in the Linux harness)
+### Automated (Windows, observed)
 
 | ID | Criterion | Status |
 |---|---|---|
-| P3-B4-A06 | Ctrl+plus, Ctrl+minus and Ctrl+0 map to Zoom In, Zoom Out and Restore Default Zoom; the command identifiers are unique. | Written; runs on Windows |
-| P3-B4-A07 | The View → Zoom caption position matches the caption inside the Zoom items. | Written; runs on Windows |
+| P3-B4-A06 | Ctrl+plus (and Ctrl+Shift+plus where plus requires Shift), Ctrl+minus and Ctrl+0 map to Zoom In, Zoom Out and Restore Default Zoom; the command identifiers are unique. | Automated on Windows |
+| P3-B4-A07 | The View → Zoom caption position matches the caption inside the Zoom items. | Runs on Windows |
 
-### Windows (manual, not yet run)
+### Windows (manual)
+
+Live Win32 automation on the debug build exercised M01–M09 and M11–M12 (real shortcuts, menu commands, tab switching, font metrics and screenshots, GDI counts and close prompts). M10 (saving and reopening a real file at a non-default zoom) remains a manual check; zoom non-persistence is covered by tests.
 
 | ID | Procedure | Expected |
 |---|---|---|
@@ -225,9 +227,8 @@ Policy: the zoom is a percentage from 50% to 300%, moved in steps of 10 points f
 
 - The zoom is not remembered between sessions. New documents always start at 100%.
 - Ctrl plus the numeric keypad plus and minus are not bound. Only the main keyboard shortcuts in the specification are.
-- Zooming uses the default UI font for the EDIT control. If the control previously showed a different typeface, that typeface changes on the first zoom or activation.
-- The Win32 code (`zoom_fonts.rs` and the menu and window changes) was written without a Windows compiler in this environment. The first Windows build is the first compile of this code.
-- The Ctrl+plus shortcut uses the OEM plus key. Keyboard layouts that place plus elsewhere must be checked manually (M01).
+- Zoomed levels render in Tahoma Bold; at 100% the EDIT control returns to its stock `SYSTEM_FONT`.
+- Both Ctrl++ and Ctrl+Shift++ are bound to Zoom In for layouts where plus requires Shift. Keyboard layouts that place plus elsewhere must still be checked manually (M01).
 
 ### Commands to run on Windows
 
