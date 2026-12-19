@@ -1,6 +1,6 @@
 # ADR-0011: Inline find bar for Find and Replace
 
-- Status: Proposed (awaiting product owner approval; no code written yet)
+- Status: Accepted (option 2, approved by the product owner on 2026-12-19; implemented in block B6)
 - Date: 2026-12-19
 - Related: ADR-0009 (in-memory dialog template), ADR-0001 (native Win32 EDIT), ADR-0004 (dark theme and GDI resources), ADR-0006 (per-document EDIT controls)
 
@@ -32,4 +32,13 @@ Option 2. It is the only option that gives the requested look, and it keeps ever
 
 ## Decision
 
-Pending product owner approval of option 2. Until it is approved, the modal dialog from B6 stays as is.
+Option 2, approved. Implementation decisions made while building it:
+
+- The bar takes a strip of the client area between the tab row and the editor (height 36 px, or 64 px with the replace row). It does not paint over the text, so the editor is shorter while the bar is shown.
+- The bar's controls are children of the main window, not of a bar window. That way the existing colour handling for EDIT controls applies to the fields. Buttons keep the standard Windows look.
+- The document EDIT gets `ES_NOHIDESEL`, so the selected match stays highlighted while focus is in the bar.
+- While a bar field has focus, accelerators are not translated, so Ctrl+C, Ctrl+V and Ctrl+A act on the field. Enter, Shift+Enter, F3, Shift+F3, Esc, Ctrl+F and Ctrl+H are handled by the field itself.
+- Results are shown as a status label (`Not found`) instead of a message box.
+- The modal dialog and its template code were removed, so there is one search interface.
+- Control ids 3001 to 3011 are used; recent-file menu ids are 2000 to 2009.
+- Icons are the characters ▾ ▴ ▼ ▲ ✕ in the default UI font, not the Segoe MDL2 glyph font. This keeps the change free of extra GDI resources.

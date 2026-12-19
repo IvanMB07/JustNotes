@@ -16,7 +16,7 @@ use windows::Win32::UI::Controls::{
     TCM_DELETEITEM, TCM_GETCURSEL, TCM_GETITEMCOUNT, TCM_INSERTITEMW, TCM_SETCURSEL, TCN_SELCHANGE,
     TCS_FOCUSNEVER, TCS_TABS,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
@@ -24,7 +24,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     LoadCursorW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SendMessageW,
     SetMenu, SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateAcceleratorW,
     TranslateMessage, UnregisterClassW, BN_CLICKED, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT,
-    EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_WANTRETURN,
+    EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_NOHIDESEL, ES_WANTRETURN,
     GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HICON, HMENU, IDC_ARROW, MSG, SW_HIDE,
     SW_SHOWNORMAL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT,
     WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_GETTEXT, WM_GETTEXTLENGTH, WM_MOUSEWHEEL,
@@ -39,6 +39,8 @@ use crate::dialogs;
 use crate::document::Document;
 use crate::file::{read_text_file, write_text_file};
 use crate::find::{self, Direction};
+use crate::find_bar::{self, FindBar, SearchFields};
+use crate::find_bar_input::{self, BarButton, FieldKey};
 use crate::goto;
 use crate::menu::{self, Accelerators, Command};
 use crate::recent::{self, RecentFiles};
@@ -71,6 +73,7 @@ const EDIT_STYLE: u32 = WS_CHILD.0
     | ES_MULTILINE as u32
     | ES_AUTOVSCROLL as u32
     | ES_AUTOHSCROLL as u32
+    | ES_NOHIDESEL as u32
     | ES_WANTRETURN as u32;
 
 struct WindowState {
@@ -86,9 +89,8 @@ struct WindowState {
     zoom_fonts: ZoomFonts,
     /// Partial wheel rotation carried to the next Ctrl+wheel message.
     wheel_remainder: i32,
-    /// The last Find or Replace values. Kept for the whole run, not per document, so F3 works
-    /// across tabs.
-    search: dialogs::SearchFields,
+    /// The find bar (ADR-0011). Its fields keep the last search for the whole run, across tabs.
+    find_bar: FindBar,
 }
 
 /// Run the native JustNotes application until the main window closes.
@@ -261,6 +263,7 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
     let tab_hwnd = create_tab_control(hwnd, hinstance)?;
     let edit_hwnd = create_edit_control(hwnd, hinstance, true)?;
     let new_tab_button_hwnd = create_new_tab_button(hwnd, hinstance)?;
+    let find_bar = find_bar::create(hwnd, hinstance)?;
     let menu_bar = menu::create_menu_bar()?;
     // SAFETY: `hwnd` is the live main window and `menu_bar` is a valid owned menu handle.
     // On success the window owns the menu; on failure ownership remains with this function.
@@ -292,7 +295,7 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
             recent_path,
             zoom_fonts: ZoomFonts::new(),
             wheel_remainder: 0,
-            search: dialogs::SearchFields::default(),
+            find_bar,
         }),
     )?;
     sync_recent_menu(hwnd);
@@ -471,16 +474,22 @@ fn edit_handle(hwnd: HWND) -> Option<HWND> {
     .flatten()
 }
 
+/// Top of the editor in client pixels: below the tab row and, while shown, the find bar.
+fn editor_top(hwnd: HWND) -> i32 {
+    TAB_HEIGHT + with_state(hwnd, |state| state.find_bar.height()).unwrap_or(0)
+}
+
 fn resize_edit_to_client(hwnd: HWND, edit_hwnd: HWND) -> Result<(), String> {
     let mut client_rect = RECT::default();
     // SAFETY: hwnd is a live main window and client_rect is a valid writable RECT.
     unsafe { GetClientRect(hwnd, &mut client_rect) }
         .map_err(|error| format!("failed to read main window client area: {error}"))?;
     let width = client_rect.right - client_rect.left;
-    let height = (client_rect.bottom - client_rect.top - TAB_HEIGHT).max(0);
+    let top = editor_top(hwnd);
+    let height = (client_rect.bottom - client_rect.top - top).max(0);
     // SAFETY: edit_hwnd is a newly created child of hwnd and the dimensions derive from the
     // successful client-rectangle query.
-    unsafe { MoveWindow(edit_hwnd, 0, TAB_HEIGHT, width, height, true) }
+    unsafe { MoveWindow(edit_hwnd, 0, top, width, height, true) }
         .map_err(|error| format!("failed to size new EDIT control: {error}"))
 }
 
@@ -520,11 +529,15 @@ fn resize_controls_to_client(hwnd: HWND) -> Result<(), String> {
         unsafe { MoveWindow(button_hwnd, button_x, 0, button_width, TAB_HEIGHT, true) }
             .map_err(|error| format!("failed to resize new-tab button: {error}"))?;
     }
+    if let Some(bar) = with_state(hwnd, |state| state.find_bar) {
+        bar.layout(width, TAB_HEIGHT);
+    }
+    let top = editor_top(hwnd);
     for edit_hwnd in edit_hwnds {
         // SAFETY: each edit HWND is a live child registered to this window; the remaining
         // client height is nonnegative for a valid window and MoveWindow is synchronous.
-        let edit_height = (height - TAB_HEIGHT).max(0);
-        unsafe { MoveWindow(edit_hwnd, 0, TAB_HEIGHT, width, edit_height, true) }
+        let edit_height = (height - top).max(0);
+        unsafe { MoveWindow(edit_hwnd, 0, top, width, edit_height, true) }
             .map_err(|error| format!("failed to resize EDIT control: {error}"))?;
     }
     Ok(())
@@ -638,6 +651,14 @@ fn select_native_tab(tab_hwnd: HWND, index: usize) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether a find-bar text field has the keyboard focus. Accelerators then stay out, so Ctrl+C,
+/// Ctrl+V and Ctrl+A act on the field instead of on the document.
+fn find_field_has_focus(hwnd: HWND) -> bool {
+    // SAFETY: GetFocus takes no arguments and returns the focused window of this thread, or null.
+    let focus = unsafe { GetFocus() };
+    with_state(hwnd, |state| state.find_bar.owns_focus(focus)).unwrap_or(false)
+}
+
 fn run_message_loop(hwnd: HWND, accelerators: &Accelerators) -> Result<(), String> {
     let mut message = MSG::default();
     loop {
@@ -668,9 +689,12 @@ fn run_message_loop(hwnd: HWND, accelerators: &Accelerators) -> Result<(), Strin
         // SAFETY: `hwnd` is the live main window, `accelerators` owns a live accelerator table,
         // and GetMessageW populated `message`. TranslateAcceleratorW only reads the message and
         // sends WM_COMMAND on a match; otherwise TranslateMessage and DispatchMessageW process it.
-        let translated = unsafe { TranslateAcceleratorW(hwnd, accelerators.handle(), &message) };
-        if translated != 0 {
-            continue;
+        if !find_field_has_focus(hwnd) {
+            let translated =
+                unsafe { TranslateAcceleratorW(hwnd, accelerators.handle(), &message) };
+            if translated != 0 {
+                continue;
+            }
         }
         // SAFETY: GetMessageW populated `message`; TranslateMessage and DispatchMessageW only
         // read it for the duration of the call. Results are not error codes.
@@ -1779,7 +1803,8 @@ fn select_caret_at(edit: HWND, index: usize) {
     let _ = unsafe { SetFocus(edit) };
 }
 
-/// Select the range `span` in the EDIT, scroll it into view and focus the EDIT.
+/// Select the range `span` in the EDIT and scroll it into view. Focus is not moved, so the find
+/// bar keeps the keyboard while the user presses Enter again and again.
 fn select_range(edit: HWND, span: find::Span) {
     // SAFETY: `edit` is the live EDIT control. EM_SETSEL takes integer positions and no pointers.
     let _ = unsafe {
@@ -1792,15 +1817,17 @@ fn select_range(edit: HWND, span: find::Span) {
     };
     // SAFETY: `edit` is live; EM_SCROLLCARET takes no pointers and only scrolls the view.
     let _ = unsafe { SendMessageW(edit, EM_SCROLLCARET, WPARAM(0), LPARAM(0)) };
-    // SAFETY: `edit` is a live child window. SetFocus takes no pointers.
-    let _ = unsafe { SetFocus(edit) };
 }
 
-fn current_search(hwnd: HWND) -> Option<dialogs::SearchFields> {
-    with_state(hwnd, |state| state.search.clone())
+fn current_search(hwnd: HWND) -> Option<SearchFields> {
+    with_state(hwnd, |state| state.find_bar.fields())
 }
 
-fn search_options(search: &dialogs::SearchFields) -> find::Options {
+fn set_find_status(hwnd: HWND, text: &str) {
+    let _ = with_state(hwnd, |state| state.find_bar.set_status(text));
+}
+
+fn search_options(search: &SearchFields) -> find::Options {
     find::Options {
         match_case: search.match_case,
         wrap_around: search.wrap_around,
@@ -1811,57 +1838,82 @@ fn utf16_units(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
 }
 
-/// Keep the values a dialog does not show: Find has no replacement field, Replace has no
-/// direction checkbox.
-fn merge_search_fields(
-    previous: &dialogs::SearchFields,
-    mut fields: dialogs::SearchFields,
-    mode: dialogs::SearchDialogMode,
-) -> dialogs::SearchFields {
-    match mode {
-        dialogs::SearchDialogMode::Find => fields.replace = previous.replace.clone(),
-        dialogs::SearchDialogMode::Replace => fields.search_up = previous.search_up,
-    }
-    fields
+/// Re-place the controls after the bar appeared, disappeared or changed height.
+fn relayout(hwnd: HWND) {
+    let _ = resize_controls_to_client(hwnd);
 }
 
-/// Show the Find or Replace dialog, filled with the last search, and run the button pressed.
-fn show_search_dialog(hwnd: HWND, mode: dialogs::SearchDialogMode) {
-    let Some(initial) = current_search(hwnd) else {
+/// Show the find bar, with the replace row when `expanded`, and focus its search field.
+fn show_find_bar(hwnd: HWND, expanded: bool) {
+    let Some(bar) = with_state(hwnd, |state| {
+        state.find_bar.show(expanded);
+        state.find_bar
+    }) else {
         return;
     };
-    let Some(choice) = dialogs::prompt_search(hwnd, mode, &initial) else {
-        return;
-    };
-    let fields = merge_search_fields(&initial, choice.fields, mode);
-    let _ = with_state(hwnd, |state| state.search = fields.clone());
-    match choice.action {
-        dialogs::SearchAction::FindNext => {
-            let direction = if fields.search_up {
-                Direction::Backward
-            } else {
-                Direction::Forward
-            };
-            find_in_active(hwnd, direction);
-        }
-        dialogs::SearchAction::Replace => replace_and_find_next(hwnd),
-        dialogs::SearchAction::ReplaceAll => replace_all_in_active(hwnd),
+    set_find_status(hwnd, "");
+    relayout(hwnd);
+    bar.focus_query();
+}
+
+/// Hide the find bar and give the keyboard back to the document.
+fn hide_find_bar(hwnd: HWND) {
+    let _ = with_state(hwnd, |state| state.find_bar.hide());
+    relayout(hwnd);
+    if let Some(edit) = edit_handle(hwnd) {
+        // SAFETY: `edit` is a live child window; SetFocus takes no pointers.
+        let _ = unsafe { SetFocus(edit) };
     }
 }
 
-/// F3 and Shift+F3: repeat the last search, or open the Find dialog when nothing was searched.
+fn toggle_replace_row(hwnd: HWND) {
+    let Some(bar) = with_state(hwnd, |state| {
+        state.find_bar.toggle_expanded();
+        state.find_bar
+    }) else {
+        return;
+    };
+    relayout(hwnd);
+    bar.focus_query();
+}
+
+/// Keys typed in a find-bar field (see `find_bar_input::field_key`).
+pub(crate) fn handle_field_key(hwnd: HWND, key: FieldKey) {
+    match key {
+        FieldKey::Next => repeat_find(hwnd, Direction::Forward),
+        FieldKey::Previous => repeat_find(hwnd, Direction::Backward),
+        FieldKey::Close => hide_find_bar(hwnd),
+        FieldKey::ShowFind => show_find_bar(hwnd, false),
+        FieldKey::ShowReplace => show_find_bar(hwnd, true),
+    }
+}
+
+/// Clicks on the find bar's buttons.
+fn handle_find_bar_button(hwnd: HWND, button: BarButton) {
+    match button {
+        BarButton::Next => repeat_find(hwnd, Direction::Forward),
+        BarButton::Previous => repeat_find(hwnd, Direction::Backward),
+        BarButton::Replace => replace_and_find_next(hwnd),
+        BarButton::ReplaceAll => replace_all_in_active(hwnd),
+        BarButton::Expand => toggle_replace_row(hwnd),
+        BarButton::Close => hide_find_bar(hwnd),
+    }
+}
+
+/// Find Next, Find Previous, F3 and Shift+F3. With an empty search field the bar opens instead.
 fn repeat_find(hwnd: HWND, direction: Direction) {
     let Some(search) = current_search(hwnd) else {
         return;
     };
     if search.find.is_empty() {
-        show_search_dialog(hwnd, dialogs::SearchDialogMode::Find);
+        let expanded = with_state(hwnd, |state| state.find_bar.is_expanded()).unwrap_or(false);
+        show_find_bar(hwnd, expanded);
     } else {
         find_in_active(hwnd, direction);
     }
 }
 
-/// Select the next match of the last search from the caret or selection. Reports when none is left.
+/// Select the next match of the search from the caret or selection. Shows "Not found" when none is left.
 fn find_in_active(hwnd: HWND, direction: Direction) {
     let Some(edit) = edit_handle(hwnd) else {
         return;
@@ -1886,12 +1938,15 @@ fn find_in_active(hwnd: HWND, direction: Direction) {
         end: end as usize,
     };
     match find::find(&units, &query, anchor, direction, search_options(&search)) {
-        Some(span) => select_range(edit, span),
-        None => dialogs::report_not_found(hwnd, &search.find),
+        Some(span) => {
+            set_find_status(hwnd, "");
+            select_range(edit, span);
+        }
+        None => set_find_status(hwnd, "Not found"),
     }
 }
 
-/// Replace the selection when it is a match of the last search, then select the next match.
+/// Replace the selection when it is a match of the search, then select the next match.
 fn replace_and_find_next(hwnd: HWND) {
     let Some(edit) = edit_handle(hwnd) else {
         return;
@@ -1925,7 +1980,7 @@ fn replace_and_find_next(hwnd: HWND) {
     find_in_active(hwnd, Direction::Forward);
 }
 
-/// Replace every match of the last search in the active document with one undoable edit.
+/// Replace every match of the search in the active document with one undoable edit.
 fn replace_all_in_active(hwnd: HWND) {
     let Some(edit) = edit_handle(hwnd) else {
         return;
@@ -1947,20 +2002,23 @@ fn replace_all_in_active(hwnd: HWND) {
     let replacement = utf16_units(&search.replace);
     let Some(result) = find::replace_all(&units, &query, &replacement, search_options(&search))
     else {
-        dialogs::report_not_found(hwnd, &search.find);
+        set_find_status(hwnd, "Not found");
         return;
     };
     let Some(original) = units.get(result.span.start..result.span.end) else {
         return;
     };
     if original == result.text.as_slice() {
+        set_find_status(hwnd, "");
         return;
     }
     select_range(edit, result.span);
     replace_text_at_selection(hwnd, edit, &result.text);
+    set_find_status(hwnd, "");
 }
 
 /// Replace the EDIT selection with `text` as one undoable change that marks the document modified.
+/// Focus is not moved: the replacement is made from the find bar.
 fn replace_text_at_selection(hwnd: HWND, edit: HWND, text: &[u16]) {
     let mut buffer = Vec::with_capacity(text.len() + 1);
     buffer.extend_from_slice(text);
@@ -1979,8 +2037,6 @@ fn replace_text_at_selection(hwnd: HWND, edit: HWND, text: &[u16]) {
     // SAFETY: `edit` is live; EM_SETMODIFY takes a boolean in wParam and no pointers.
     let _ = unsafe { SendMessageW(edit, EM_SETMODIFY, WPARAM(1), LPARAM(0)) };
     handle_edit_change(hwnd, edit);
-    // SAFETY: `edit` is a live child window. SetFocus takes no pointers.
-    let _ = unsafe { SetFocus(edit) };
 }
 
 fn delete_word(hwnd: HWND, direction: WordDeleteDirection) {
@@ -2316,8 +2372,8 @@ fn handle_command(hwnd: HWND, command: Command) {
         Command::ZoomOut => change_zoom(hwnd, ZoomLevel::zoom_out),
         Command::RestoreDefaultZoom => change_zoom(hwnd, ZoomLevel::restore_default),
         Command::ToggleWordWrap => toggle_word_wrap(hwnd),
-        Command::Find => show_search_dialog(hwnd, dialogs::SearchDialogMode::Find),
-        Command::Replace => show_search_dialog(hwnd, dialogs::SearchDialogMode::Replace),
+        Command::Find => show_find_bar(hwnd, false),
+        Command::Replace => show_find_bar(hwnd, true),
         Command::FindNext => repeat_find(hwnd, Direction::Forward),
         Command::FindPrevious => repeat_find(hwnd, Direction::Backward),
         Command::ClearRecentFiles => clear_recent_files(hwnd),
@@ -2331,12 +2387,19 @@ enum WindowCommand {
     Command(Command),
     /// An Open Recent entry, by its index in the history.
     OpenRecent(usize),
+    /// A push button of the find bar.
+    FindBar(BarButton),
     Unhandled,
 }
 
 fn classify_command_message(wparam: WPARAM, lparam: LPARAM) -> WindowCommand {
     let id = wparam.0 & 0xFFFF;
     let notification = ((wparam.0 >> 16) & 0xFFFF) as u32;
+    if notification == BN_CLICKED {
+        if let Some(button) = find_bar_input::button_for_id(id) {
+            return WindowCommand::FindBar(button);
+        }
+    }
     if id == NEW_TAB_BUTTON_ID && notification == BN_CLICKED && lparam.0 != 0 {
         return WindowCommand::Command(Command::New);
     }
@@ -2367,6 +2430,10 @@ fn handle_command_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) 
         }
         WindowCommand::OpenRecent(index) => {
             open_recent(hwnd, index);
+            LRESULT(0)
+        }
+        WindowCommand::FindBar(button) => {
+            handle_find_bar_button(hwnd, button);
             LRESULT(0)
         }
         WindowCommand::Unhandled => {
