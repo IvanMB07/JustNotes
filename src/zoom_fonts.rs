@@ -10,8 +10,8 @@ use std::ffi::c_void;
 use std::mem::size_of;
 
 use windows::Win32::Graphics::Gdi::{
-    CreateFontIndirectW, DeleteObject, GetObjectW, GetStockObject, HFONT, HGDIOBJ, LOGFONTW,
-    DEFAULT_GUI_FONT,
+    CreateFontIndirectW, DeleteObject, GetObjectW, GetStockObject, DEFAULT_GUI_FONT, HFONT,
+    HGDIOBJ, LOGFONTW,
 };
 
 use crate::zoom::scaled_font_height;
