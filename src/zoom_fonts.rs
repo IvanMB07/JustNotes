@@ -14,6 +14,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 
 use crate::zoom::{scaled_font_height, DEFAULT_ZOOM};
+use crate::font::EditorFont;
 
 /// Base height of the scalable font. At this height Tahoma bold is within one pixel of the
 /// stock SYSTEM_FONT's cell height, ascent and line width on a standard display.
@@ -22,7 +23,7 @@ const BASE_FONT_HEIGHT: i32 = -13;
 /// Fonts for zoom percentages, created on demand and owned by this cache.
 #[derive(Default)]
 pub struct ZoomFonts {
-    fonts: HashMap<u16, HFONT>,
+    fonts: HashMap<(u16, Option<EditorFont>), HFONT>,
 }
 
 impl ZoomFonts {
@@ -48,12 +49,12 @@ impl ZoomFonts {
         if font.0.is_null() {
             return Err(format!("failed to create a {percent}% font"));
         }
-        self.fonts.insert(percent, font);
+        self.fonts.insert(key, font);
         Ok(font)
     }
 }
 
-fn base_logfont() -> LOGFONTW {
+fn custom_logfont(font: EditorFont) -> LOGFONTW {\n    let mut logfont = LOGFONTW {\n        lfHeight: font.font_height(96),\n        lfWeight: 400,\n        lfCharSet: DEFAULT_CHARSET,\n        lfOutPrecision: OUT_TT_PRECIS,\n        ..LOGFONTW::default()\n    };\n    for (slot, unit) in logfont.lfFaceName.iter_mut().zip(font.family().encode_utf16()) { *slot = unit; }\n    logfont\n}\n\nfn base_logfont() -> LOGFONTW {
     let mut logfont = LOGFONTW {
         lfHeight: BASE_FONT_HEIGHT,
         lfWeight: FW_BOLD.0 as i32,
@@ -90,7 +91,7 @@ mod tests {
     fn default_zoom_uses_the_native_control_font() {
         let mut fonts = ZoomFonts::new();
         let font = fonts
-            .font_for(DEFAULT_ZOOM)
+            .font_for(DEFAULT_ZOOM, None)
             .expect("100% needs no custom font");
         assert!(
             font.0.is_null(),
@@ -105,7 +106,7 @@ mod tests {
     #[test]
     fn zoomed_font_is_scaled_tahoma_bold_and_cached() {
         let mut fonts = ZoomFonts::new();
-        let first = fonts.font_for(110).expect("110% needs a custom font");
+        let first = fonts.font_for(110, None).expect("110% needs a custom font");
         let second = fonts
             .font_for(110)
             .expect("cached 110% font must be returned");
