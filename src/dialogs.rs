@@ -2,12 +2,15 @@
 
 use std::ffi::OsString;
 use std::mem::size_of;
+use std::ptr::null_mut;
 use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
 
 use windows::core::{w, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
-use windows::Win32::Graphics::Gdi::{DEFAULT_CHARSET, LOGFONTW};
+use windows::Win32::Graphics::Gdi::{
+    CreateFontIndirectW, DeleteObject, DEFAULT_CHARSET, HFONT, HGDIOBJ, LOGFONTW,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::Dialogs::{
     ChooseFontW, CommDlgExtendedError, GetOpenFileNameW, GetSaveFileNameW, CHOOSEFONTW,
@@ -20,9 +23,11 @@ use windows::Win32::UI::Controls::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DialogBoxIndirectParamW, EndDialog, GetDlgItemTextW, GetWindowLongPtrW, MessageBoxW,
-    SetDlgItemTextW, SetWindowLongPtrW, DLGTEMPLATE, IDCANCEL, IDNO, IDOK, IDYES, MB_DEFBUTTON2,
+    GetDlgItem, SendMessageW, SetDlgItemTextW, SetWindowLongPtrW, DLGTEMPLATE, IDCANCEL, IDNO,
+    IDOK, IDYES, MB_DEFBUTTON2,
     MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_YESNO, MB_YESNOCANCEL,
     MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, WINDOW_LONG_PTR_INDEX, WM_COMMAND, WM_INITDIALOG,
+    WM_SETFONT,
 };
 
 use crate::app::SaveChoice;
@@ -83,6 +88,8 @@ pub fn choose_editor_font(owner: HWND, current: Option<EditorFont>) -> Option<Ed
         .unwrap_or(logfont.lfFaceName.len());
     let family = String::from_utf16_lossy(&logfont.lfFaceName[..family_end]);
     let size_pt = ((dialog.iPointSize + 5) / 10).clamp(6, 72) as u8;
+    logfont.lfWeight = 400;
+    logfont.lfItalic = 0;
     match EditorFont::new(&family, size_pt) {
         Ok(font) => Some(font),
         Err(error) => {
@@ -493,6 +500,7 @@ const SETTINGS_ZOOM_CAPACITY: usize = 16;
 struct SettingsState {
     initial: Settings,
     draft_font: Option<EditorFont>,
+    preview_font: HFONT,
     result: Option<Settings>,
 }
 
@@ -504,6 +512,7 @@ pub fn prompt_settings(owner: HWND, current: &Settings) -> Option<Settings> {
     let mut state = SettingsState {
         initial: *current,
         draft_font: current.default_font,
+        preview_font: HFONT(null_mut()),
         result: None,
     };
 
@@ -678,7 +687,7 @@ unsafe extern "system" fn settings_prompt_proc(
                     SETTINGS_ZOOM_ID,
                     &state.initial.default_zoom.percent().to_string(),
                 );
-                set_font_preview(hwnd, state.draft_font);
+                set_font_preview(hwnd, state);
             }
             1
         }
@@ -695,7 +704,7 @@ unsafe extern "system" fn settings_prompt_proc(
                 if let Some(state) = unsafe { raw.as_mut() } {
                     if let Some(font) = choose_editor_font(hwnd, state.draft_font) {
                         state.draft_font = Some(font);
-                        set_font_preview(hwnd, state.draft_font);
+                        set_font_preview(hwnd, state);
                     }
                 }
                 return 1;
@@ -737,12 +746,47 @@ unsafe extern "system" fn settings_prompt_proc(
     }
 }
 
-fn set_font_preview(hwnd: HWND, font: Option<EditorFont>) {
-    let text = font.map_or_else(
+fn set_font_preview(hwnd: HWND, state: &mut SettingsState) {
+    let text = state.draft_font.map_or_else(
         || "System default".to_string(),
         |font| format!("{} — {} pt", font.family(), font.size_pt()),
     );
     set_dialog_text(hwnd, SETTINGS_FONT_PREVIEW_ID, &text);
+
+    let next = if let Some(profile) = state.draft_font {
+        let mut logfont = LOGFONTW {
+            lfHeight: profile.font_height(96),
+            lfWeight: 400,
+            lfCharSet: DEFAULT_CHARSET,
+            ..LOGFONTW::default()
+        };
+        for (slot, unit) in logfont.lfFaceName.iter_mut().zip(profile.family().encode_utf16()) {
+            *slot = unit;
+        }
+        // SAFETY: logfont is fully initialized and lives through this synchronous GDI call.
+        unsafe { CreateFontIndirectW(&logfont) }
+    } else {
+        HFONT(null_mut())
+    };
+    if !next.0.is_null() {
+        let preview = unsafe { GetDlgItem(hwnd, i32::from(SETTINGS_FONT_PREVIEW_ID)) };
+        // SAFETY: preview is a child control of this live dialog; next remains owned by state.
+        let _ = unsafe { SendMessageW(preview, WM_SETFONT, WPARAM(next.0 as usize), LPARAM(1)) };
+    }
+    let previous = std::mem::replace(&mut state.preview_font, next);
+    if !previous.0.is_null() {
+        // SAFETY: the preview control has already been switched to next, or uses its system font.
+        let _ = unsafe { DeleteObject(HGDIOBJ(previous.0)) };
+    }
+}
+
+impl Drop for SettingsState {
+    fn drop(&mut self) {
+        if !self.preview_font.0.is_null() {
+            // SAFETY: DialogBoxIndirectParamW has returned, so the preview control is destroyed.
+            let _ = unsafe { DeleteObject(HGDIOBJ(self.preview_font.0)) };
+        }
+    }
 }
 
 fn set_dialog_text(hwnd: HWND, id: u16, text: &str) {
