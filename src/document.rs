@@ -4,6 +4,7 @@ use std::num::NonZeroU64;
 use std::path::PathBuf;
 
 use crate::zoom::ZoomLevel;
+use crate::font::EditorFont;
 
 /// Stable, opaque identifier for a document registered in `AppState`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -57,6 +58,8 @@ pub struct Document {
     zoom: ZoomLevel,
     /// Whether long lines wrap at the window width in this document's editor view.
     word_wrap: bool,
+    /// Optional per-document font profile; None preserves the native EDIT font.
+    font: Option<EditorFont>,
 }
 
 /// What a save must do with the document's line endings.
@@ -83,6 +86,7 @@ impl Document {
             eol_mixed: false,
             zoom: ZoomLevel::DEFAULT,
             word_wrap: true,
+            font: None,
         }
     }
 
@@ -251,7 +255,7 @@ impl Document {
         self.zoom = zoom;
     }
 
-    /// Get a display title for the document
+    /// The optional font profile for this document's editor view.\n    pub fn font(&self) -> Option<EditorFont> { self.font }\n\n    /// Change the document font without changing its text or modified state.\n    pub fn set_font(&mut self, font: Option<EditorFont>) { self.font = font; }\n\n    /// Get a display title for the document
     pub fn title(&self) -> String {
         match &self.path {
             Some(path) => path
