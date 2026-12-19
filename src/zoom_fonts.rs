@@ -101,7 +101,7 @@ fn font_matches_family(font: HFONT, expected: &str) -> bool {
         return false;
     }
     let actual = String::from_utf16_lossy(&buffer[..(length as usize).min(buffer.len())])
-        .trim_end_matches('\\0')
+        .trim_end_matches('\0')
         .to_string();
     actual.eq_ignore_ascii_case(expected)
 }
