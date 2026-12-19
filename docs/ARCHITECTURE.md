@@ -111,6 +111,7 @@ The ordered document collection is the logical tab order. Native tab indices are
 | `src/dialogs.rs` | Native common dialogs, message boxes and the Go to Line prompt |
 | `src/dialog_template.rs` | Pure layout of the in-memory dialog template (ADR-0009) |
 | `src/goto.rs` | Pure Go to Line rules: input parsing, line counting and line starts |
+| `src/recent.rs` | Open Recent history: ordering, limits, text format, load and save (ADR-0010) |
 | `src/menu.rs` | Menus, commands and accelerators |
 | `src/theme.rs` | Palette, brush lifetime and DWM title-bar request |
 
@@ -174,6 +175,12 @@ Phase 3 B1 implements the policy above. Known limitation: UTF-16 without BOM is 
 
 - Go to Line counts lines in the EDIT text, where a hard break is CRLF (`Document::text_for_edit`). The EDIT control does not wrap lines (`ES_AUTOHSCROLL`), so these are the visible lines. Word wrap (B7) would change this and must revisit it.
 - Positions are UTF-16 indices into the EDIT text, as EDIT messages expect. `goto.rs` computes them from the text that `edit_text_units` reads.
+
+### Open Recent (Phase 3)
+
+- The history lives in `WindowState`, not in `Document`. It is saved to `%LOCALAPPDATA%\JustNotes\recent.txt` (ADR-0010).
+- `open_path` is the single place that opens a file for both File → Open and Open Recent. It records the file only on success.
+- The submenu is rebuilt from the history after every change (`sync_recent_menu`). Menu identifiers are `2000 + index`, mapped back by `recent::recent_index_from_id`.
 
 ## UI evolution constraints
 

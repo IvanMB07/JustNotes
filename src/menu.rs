@@ -5,10 +5,14 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_A, VK_BACK, VK_C, VK_DELETE, VK_G, VK_N, VK_O, VK_S, VK_V, VK_W, VK_X, VK_Y, VK_Z,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreateAcceleratorTableW, CreateMenu, CreatePopupMenu, DestroyAcceleratorTable,
-    DestroyMenu, ACCEL, ACCEL_VIRT_FLAGS, FCONTROL, FSHIFT, FVIRTKEY, HACCEL, HMENU,
-    MENU_ITEM_FLAGS, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING,
+    AppendMenuW, CreateAcceleratorTableW, CreateMenu, CreatePopupMenu, DeleteMenu,
+    DestroyAcceleratorTable, DestroyMenu, GetMenuItemCount, GetSubMenu, ACCEL, ACCEL_VIRT_FLAGS,
+    FCONTROL, FSHIFT, FVIRTKEY, HACCEL, HMENU, MENU_ITEM_FLAGS, MF_BYPOSITION, MF_GRAYED, MF_POPUP,
+    MF_SEPARATOR, MF_STRING,
 };
+
+use crate::recent;
+use crate::win32::to_wide_null;
 
 /// User-visible application commands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -29,11 +33,12 @@ pub enum Command {
     DeleteNextWord,
     DeletePreviousWord,
     About,
+    ClearRecentFiles,
 }
 
 impl Command {
     /// All commands in stable order.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -50,6 +55,7 @@ impl Command {
         Self::DeleteNextWord,
         Self::DeletePreviousWord,
         Self::About,
+        Self::ClearRecentFiles,
     ];
 
     /// Win32 menu/accelerator identifier for this command.
@@ -71,6 +77,7 @@ impl Command {
             Self::DeletePreviousWord => 1014,
             Self::About => 1015,
             Self::GoToLine => 1016,
+            Self::ClearRecentFiles => 1017,
         }
     }
 
@@ -85,11 +92,14 @@ enum MenuItem {
     Command(Command, PCWSTR),
     Disabled(Command, PCWSTR),
     Separator,
+    /// The Open Recent submenu. Its entries are filled by `refresh_recent_menu`.
+    OpenRecent,
 }
 
 const FILE_ITEMS: &[MenuItem] = &[
     MenuItem::Command(Command::New, w!("New &Tab\tCtrl+N")),
     MenuItem::Command(Command::Open, w!("&Open...\tCtrl+O")),
+    MenuItem::OpenRecent,
     MenuItem::Command(Command::Save, w!("&Save\tCtrl+S")),
     MenuItem::Command(Command::SaveAs, w!("Save &As...\tCtrl+Shift+S")),
     MenuItem::Command(Command::CloseTab, w!("&Close Tab\tCtrl+W")),
@@ -252,6 +262,7 @@ fn build_popup(items: &[MenuItem]) -> Result<HMENU, String> {
                     label,
                 ),
                 MenuItem::Separator => AppendMenuW(popup, MF_SEPARATOR, 0, PCWSTR::null()),
+                MenuItem::OpenRecent => append_recent_submenu(popup),
             }
         };
         if let Err(error) = result {
@@ -300,6 +311,85 @@ impl Drop for Accelerators {
         // is intentionally ignored after the message loop has finished.
         let _ = unsafe { DestroyAcceleratorTable(self.handle) };
     }
+}
+
+/// Zero-based position of the File menu on the menu bar, and of Open Recent inside it.
+/// Both follow from the order of `FILE_ITEMS`.
+const FILE_MENU_POSITION: i32 = 0;
+const OPEN_RECENT_POSITION: i32 = 2;
+
+/// Append the empty Open Recent submenu to `popup`. Ownership of the submenu passes to `popup`.
+fn append_recent_submenu(popup: HMENU) -> windows::core::Result<()> {
+    // SAFETY: CreatePopupMenu takes no pointers and returns a new owned menu or an error.
+    let submenu = unsafe { CreatePopupMenu()? };
+    // SAFETY: `popup` and `submenu` are live owned menus; MF_POPUP transfers `submenu` to
+    // `popup` on success, and the label is a static null-terminated UTF-16 literal.
+    if let Err(error) =
+        unsafe { AppendMenuW(popup, MF_POPUP, submenu.0 as usize, w!("Open &Recent")) }
+    {
+        // SAFETY: AppendMenuW failed, so `submenu` is not attached and is still owned here.
+        let _ = unsafe { DestroyMenu(submenu) };
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// Replace the entries of the Open Recent submenu with `paths` (newest first). Each entry gets
+/// the identifier from `recent::recent_menu_id`, so the caller maps clicks back to indices.
+/// Also appends the "Clear Recent Files" command.
+pub fn refresh_recent_menu(menu_bar: HMENU, paths: &[String]) -> Result<(), String> {
+    // SAFETY: GetSubMenu takes no pointers and returns a handle owned by `menu_bar`, or null.
+    let file_menu = unsafe { GetSubMenu(menu_bar, FILE_MENU_POSITION) };
+    // SAFETY: as above, for the Open Recent item inside the File menu.
+    let recent_menu = unsafe { GetSubMenu(file_menu, OPEN_RECENT_POSITION) };
+    if file_menu.0.is_null() || recent_menu.0.is_null() {
+        return Err("the File menu has no Open Recent entry".to_string());
+    }
+
+    // SAFETY: `recent_menu` is a live submenu; GetMenuItemCount takes no pointers.
+    while unsafe { GetMenuItemCount(recent_menu) } > 0 {
+        // SAFETY: `recent_menu` is live; deleting by position takes no pointers.
+        unsafe { DeleteMenu(recent_menu, 0, MF_BYPOSITION) }
+            .map_err(|error| format!("failed to clear recent files menu: {error}"))?;
+    }
+
+    if paths.is_empty() {
+        let label = to_wide_null("No recent files");
+        // SAFETY: `label` is a live null-terminated buffer that AppendMenuW copies.
+        unsafe {
+            AppendMenuW(
+                recent_menu,
+                MENU_ITEM_FLAGS(MF_STRING.0 | MF_GRAYED.0),
+                0,
+                PCWSTR(label.as_ptr()),
+            )
+        }
+        .map_err(|error| format!("failed to add recent files menu item: {error}"))?;
+        return Ok(());
+    }
+
+    for (index, path) in paths.iter().enumerate().take(recent::MAX_RECENT_FILES) {
+        let label = to_wide_null(&recent::menu_label(index, path));
+        // SAFETY: `label` is a live null-terminated buffer that AppendMenuW copies.
+        unsafe {
+            AppendMenuW(
+                recent_menu,
+                MF_STRING,
+                recent::recent_menu_id(index),
+                PCWSTR(label.as_ptr()),
+            )
+        }
+        .map_err(|error| format!("failed to add recent file menu item: {error}"))?;
+    }
+
+    // SAFETY: a separator has no label; PCWSTR::null() is the documented value for it.
+    unsafe { AppendMenuW(recent_menu, MF_SEPARATOR, 0, PCWSTR::null()) }
+        .map_err(|error| format!("failed to add separator: {error}"))?;
+    let clear_id = Command::ClearRecentFiles.id();
+    // SAFETY: the label is a static null-terminated UTF-16 literal.
+    unsafe { AppendMenuW(recent_menu, MF_STRING, clear_id, w!("Clear Recent Files")) }
+        .map_err(|error| format!("failed to add clear recent files item: {error}"))?;
+    Ok(())
 }
 
 #[cfg(test)]

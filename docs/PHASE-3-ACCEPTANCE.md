@@ -78,6 +78,45 @@ Policy: ADR-0009 (in-memory dialog template). Lines are 1-based. The caret goes 
 - The prompt starts empty. It does not pre-fill the current line.
 - The number is not restricted to digits while typing (ES_NUMBER is not set), so invalid characters are reported after OK instead of being blocked.
 
+## Open Recent (separate block, after B2)
+
+Policy: ADR-0010 (storage and format). Keeps at most 10 entries, newest first, without duplicates.
+
+### Automated (Linux harness, observed)
+
+| ID | Criterion | Status |
+|---|---|---|
+| P3-R-A01 | Recording adds to the front; reopening moves an entry without duplicating it; duplicates ignore ASCII case. | Automated |
+| P3-R-A02 | The list keeps 10 entries and drops the oldest; reopening at the limit does not drop one. | Automated |
+| P3-R-A03 | Remove returns the entry and shifts the rest; out-of-range remove changes nothing; clear empties the list. | Automated |
+| P3-R-A04 | The text format round-trips; blank lines and CRLF are accepted; a missing or wrong header gives an empty list; duplicates are dropped; the list is capped. | Automated |
+| P3-R-A05 | A missing file loads as empty; save creates the folder and round-trips; invalid bytes on one line keep the other entries; a failed folder creation is reported. | Automated |
+| P3-R-A06 | Menu identifiers map to indices and back; identifiers outside the entry range are not entries; menu labels number the entry, double `&` and replace tabs. | Automated |
+| P3-R-A07 | `LOCALAPPDATA` gives `JustNotes\recent.txt`; an unset or empty value gives no location. | Automated |
+
+### Windows (manual, not yet run)
+
+| ID | Procedure | Expected |
+|---|---|---|
+| P3-R-M01 | Start with no history. Open File → Open Recent. | Shows "No recent files" (greyed). |
+| P3-R-M02 | Open three files with File → Open, then open the submenu. | Newest first, numbered 1 to 3, with full paths. |
+| P3-R-M03 | Click an entry. | File opens (or its tab is focused if already open) and moves to the top. |
+| P3-R-M04 | Open a file that is already open in another tab, through Open Recent. | Its tab is focused; the entry moves to the top; no second tab. |
+| P3-R-M05 | Open 12 different files. | The submenu lists 10; the two oldest are gone. |
+| P3-R-M06 | Close JustNotes and start it again. | The same entries appear, in the same order. |
+| P3-R-M07 | Open the file at a path, rename or delete the file, then choose its entry. | A message says the file could not be found and asks whether to remove the entry. Yes removes it; No keeps it. |
+| P3-R-M08 | Try to open a file that exists but cannot be read (for example, an invalid encoding). | The open error is shown; the file is not added to the history. |
+| P3-R-M09 | Choose Clear Recent Files, then restart JustNotes. | The submenu shows "No recent files" both before and after the restart. |
+| P3-R-M10 | Corrupt `%LOCALAPPDATA%\JustNotes\recent.txt` (for example, delete its first line), then start JustNotes. | JustNotes starts with an empty history and no error dialog. |
+| P3-R-M11 | Save As a new file. | It is not added to Open Recent (only opened files are). |
+| P3-R-M12 | Make `%LOCALAPPDATA%\JustNotes\recent.txt` read-only, open a file. | The file opens normally; no error interrupts editing. The history is kept for the session. |
+
+### Known limitations (Open Recent)
+
+- The Win32 menu code and the confirmation dialog were written without a Windows compiler in this environment. The first Windows build is the first compile of this code.
+- A file that cannot be found is reported through "does not exist" logic (`Path::exists`). Access-denied files can show the same message.
+- The submenu is rebuilt on each change. Windows refreshes an open menu only when it is shown again, so a change made while a menu is open is visible the next time it opens.
+
 ### Commands to run on Windows
 
 ```

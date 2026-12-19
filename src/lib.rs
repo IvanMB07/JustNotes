@@ -9,6 +9,7 @@ pub mod eol;
 pub mod file;
 pub mod goto;
 pub mod menu;
+pub mod recent;
 pub mod tabs;
 pub mod theme;
 pub mod win32;

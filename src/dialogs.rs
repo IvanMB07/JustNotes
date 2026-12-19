@@ -213,6 +213,19 @@ struct LinePromptState {
     result: Option<String>,
 }
 
+/// Ask whether to remove a Recent Files entry whose file can no longer be found.
+/// Returns `true` only for Yes.
+pub fn confirm_remove_recent(owner: HWND, path: &str) -> bool {
+    let text = to_wide_null(&format!(
+        "\"{path}\" could not be found.\n\nRemove it from Recent Files?"
+    ));
+    let style = MESSAGEBOX_STYLE(MB_YESNO.0 | MB_ICONQUESTION.0);
+    // SAFETY: `owner` is the live main window; `text` is a live null-terminated UTF-16 buffer
+    // and `APP_TITLE` is a static literal. MessageBoxW does not retain the pointers.
+    let result = unsafe { MessageBoxW(owner, PCWSTR(text.as_ptr()), APP_TITLE, style) };
+    result == IDYES
+}
+
 /// Show the modal Go to Line prompt. Returns the confirmed text, or `None` when cancelled or
 /// when the dialog cannot be shown (after reporting the failure).
 pub fn prompt_line_number(owner: HWND, total_lines: usize, initial: &str) -> Option<String> {

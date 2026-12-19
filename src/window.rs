@@ -19,16 +19,16 @@ use windows::Win32::UI::Controls::{
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
-    GetClassLongPtrW, GetClientRect, GetMessageW, GetWindowLongPtrW, IsWindow, LoadCursorW,
-    MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SendMessageW, SetMenu,
-    SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateAcceleratorW, TranslateMessage,
-    UnregisterClassW, BN_CLICKED, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, EN_CHANGE, ES_AUTOHSCROLL,
-    ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_WANTRETURN, GCLP_HBRBACKGROUND, GWLP_USERDATA,
-    GWL_STYLE, HICON, HMENU, IDC_ARROW, MSG, SW_HIDE, SW_SHOWNORMAL, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY,
-    WM_GETTEXT, WM_GETTEXTLENGTH, WM_NCDESTROY, WM_NOTIFY, WM_PASTE, WM_SETFOCUS, WM_SETTEXT,
-    WM_SIZE, WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW,
-    WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    GetClassLongPtrW, GetClientRect, GetMenu, GetMessageW, GetWindowLongPtrW, IsWindow,
+    LoadCursorW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SendMessageW,
+    SetMenu, SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateAcceleratorW,
+    TranslateMessage, UnregisterClassW, BN_CLICKED, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT,
+    EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_WANTRETURN,
+    GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HICON, HMENU, IDC_ARROW, MSG, SW_HIDE,
+    SW_SHOWNORMAL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT,
+    WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_GETTEXT, WM_GETTEXTLENGTH, WM_NCDESTROY, WM_NOTIFY,
+    WM_PASTE, WM_SETFOCUS, WM_SETTEXT, WM_SIZE, WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD,
+    WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
 use crate::app::{confirm_modified_document, AppState};
@@ -37,6 +37,7 @@ use crate::document::Document;
 use crate::file::{read_text_file, write_text_file};
 use crate::goto;
 use crate::menu::{self, Accelerators, Command};
+use crate::recent::{self, RecentFiles};
 use crate::tabs::TabsState;
 use crate::theme;
 use crate::win32::to_wide_null;
@@ -66,6 +67,10 @@ struct WindowState {
     tabs: TabsState,
     new_tab_button_hwnd: HWND,
     suppress_change: bool,
+    /// Open Recent history. Kept separate from documents (Phase 3, Open Recent).
+    recent: RecentFiles,
+    /// Where the history is saved; `None` when LOCALAPPDATA is unavailable.
+    recent_path: Option<std::path::PathBuf>,
 }
 
 /// Run the native JustNotes application until the main window closes.
@@ -256,6 +261,8 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
         .map_err(|error| format!("failed to register tab control: {error}"))?;
     tabs.add_tab(doc_id, edit_hwnd)
         .map_err(|error| format!("failed to register initial EDIT control: {error}"))?;
+    let recent_path = recent::default_store_path();
+    let recent = recent_path.as_deref().map(recent::load).unwrap_or_default();
     set_window_state(
         hwnd,
         Box::new(WindowState {
@@ -263,8 +270,11 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
             tabs,
             new_tab_button_hwnd,
             suppress_change: false,
+            recent,
+            recent_path,
         }),
     )?;
+    sync_recent_menu(hwnd);
 
     insert_tab_item(hwnd, 0, "Untitled")?;
     load_edit_text(hwnd, "")?;
@@ -1236,11 +1246,18 @@ fn open_document(hwnd: HWND) {
     let Some(path) = choose_file_path(hwnd, false) else {
         return;
     };
+    open_path(hwnd, path);
+}
+
+/// Open `path` in a tab, or focus its tab when it is already open. A successful open is recorded
+/// in Open Recent. A failed open is reported and not recorded.
+fn open_path(hwnd: HWND, path: std::path::PathBuf) {
     // A file that is already open is focused instead of opening a second document for it.
     if let Some(existing_id) = with_state(hwnd, |state| state.app.find_by_path(&path)).flatten() {
         let previous_id = with_state(hwnd, |state| state.app.active_id()).flatten();
-        if let Err(error) = activate_document(hwnd, previous_id, existing_id) {
-            dialogs::show_error(hwnd, &error);
+        match activate_document(hwnd, previous_id, existing_id) {
+            Ok(()) => record_recent(hwnd, &path),
+            Err(error) => dialogs::show_error(hwnd, &error),
         }
         return;
     }
@@ -1251,6 +1268,7 @@ fn open_document(hwnd: HWND) {
             return;
         }
     };
+    let recorded = path.clone();
     let document = Document::from_loaded(path, loaded.content, loaded.encoding);
     // SAFETY: a null module name requests the current process module; the handle is borrowed
     // and remains valid for the process lifetime.
@@ -1261,7 +1279,80 @@ fn open_document(hwnd: HWND) {
             return;
         }
     };
-    let _ = add_document_tab(hwnd, hinstance, document);
+    if add_document_tab(hwnd, hinstance, document) {
+        record_recent(hwnd, &recorded);
+    }
+}
+
+/// Open the Recent entry at `index`. A file that no longer exists is reported, and the user can
+/// remove its entry.
+fn open_recent(hwnd: HWND, index: usize) {
+    let Some(path) = with_state(hwnd, |state| state.recent.paths().get(index).cloned()).flatten()
+    else {
+        return;
+    };
+    if !path.exists() {
+        if dialogs::confirm_remove_recent(hwnd, &path.display().to_string()) {
+            remove_recent_entry(hwnd, index);
+        }
+        return;
+    }
+    open_path(hwnd, path);
+}
+
+/// Put `path` at the top of the Open Recent history, save it and refresh the menu.
+fn record_recent(hwnd: HWND, path: &std::path::Path) {
+    with_state(hwnd, |state| {
+        state.recent.record(path);
+        save_recent_files(state);
+    });
+    sync_recent_menu(hwnd);
+}
+
+fn remove_recent_entry(hwnd: HWND, index: usize) {
+    with_state(hwnd, |state| {
+        state.recent.remove(index);
+        save_recent_files(state);
+    });
+    sync_recent_menu(hwnd);
+}
+
+fn clear_recent_files(hwnd: HWND) {
+    with_state(hwnd, |state| {
+        state.recent.clear();
+        save_recent_files(state);
+    });
+    sync_recent_menu(hwnd);
+}
+
+/// Save the history when a location is known. The history is a convenience, so a failed write
+/// is not reported: it must never interrupt editing.
+fn save_recent_files(state: &WindowState) {
+    if let Some(path) = &state.recent_path {
+        let _ = recent::save(path, &state.recent);
+    }
+}
+
+/// Rebuild the Open Recent submenu from the current history.
+fn sync_recent_menu(hwnd: HWND) {
+    let labels: Vec<String> = with_state(hwnd, |state| {
+        state
+            .recent
+            .paths()
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect()
+    })
+    .unwrap_or_default();
+    // SAFETY: `hwnd` is the live main window. GetMenu takes no pointers and returns the menu bar
+    // that the window owns, or null.
+    let menu_bar = unsafe { GetMenu(hwnd) };
+    if menu_bar.0.is_null() {
+        return;
+    }
+    if let Err(error) = menu::refresh_recent_menu(menu_bar, &labels) {
+        dialogs::show_error(hwnd, &error);
+    }
 }
 
 fn send_to_edit(hwnd: HWND, message: u32) {
@@ -1654,6 +1745,7 @@ fn handle_command(hwnd: HWND, command: Command) {
         Command::DeleteNextWord => delete_word(hwnd, WordDeleteDirection::Next),
         Command::DeletePreviousWord => delete_word(hwnd, WordDeleteDirection::Previous),
         Command::GoToLine => go_to_line(hwnd),
+        Command::ClearRecentFiles => clear_recent_files(hwnd),
         Command::About => dialogs::show_about(hwnd),
     }
 }
@@ -1662,6 +1754,8 @@ fn handle_command(hwnd: HWND, command: Command) {
 enum WindowCommand {
     EditChanged(HWND),
     Command(Command),
+    /// An Open Recent entry, by its index in the history.
+    OpenRecent(usize),
     Unhandled,
 }
 
@@ -1679,6 +1773,9 @@ fn classify_command_message(wparam: WPARAM, lparam: LPARAM) -> WindowCommand {
         if let Some(command) = Command::from_id(id) {
             return WindowCommand::Command(command);
         }
+        if let Some(index) = recent::recent_index_from_id(id) {
+            return WindowCommand::OpenRecent(index);
+        }
     }
     WindowCommand::Unhandled
 }
@@ -1691,6 +1788,10 @@ fn handle_command_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) 
         }
         WindowCommand::Command(command) => {
             handle_command(hwnd, command);
+            LRESULT(0)
+        }
+        WindowCommand::OpenRecent(index) => {
+            open_recent(hwnd, index);
             LRESULT(0)
         }
         WindowCommand::Unhandled => {
