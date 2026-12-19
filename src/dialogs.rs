@@ -28,6 +28,7 @@ use crate::dialog_template::{
     build_dialog_template, dialog_user_data_offset, DialogItem, DialogSpec, ItemClass, DS_SETFONT,
 };
 use crate::settings::{self, Settings};
+use crate::font::EditorFont;
 use crate::win32::to_wide_null;
 
 const APP_TITLE: PCWSTR = w!("JustNotes");
@@ -612,6 +613,7 @@ unsafe extern "system" fn settings_prompt_proc(
                     state.result = Some(Settings {
                         default_word_wrap: wrap,
                         default_zoom: zoom,
+                        default_font: None,
                     });
                 }
                 // SAFETY: `hwnd` is the running dialog; EndDialog only marks it to close.
