@@ -266,7 +266,8 @@ impl Document {
     pub fn set_font(&mut self, font: Option<EditorFont>) {
         self.font = font;
     }
-\n    /// Get a display title for the document
+
+    /// Get a display title for the document
     pub fn title(&self) -> String {
         match &self.path {
             Some(path) => path
