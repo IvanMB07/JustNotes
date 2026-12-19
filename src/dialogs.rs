@@ -14,7 +14,8 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::Dialogs::{
     ChooseFontW, CommDlgExtendedError, GetOpenFileNameW, GetSaveFileNameW, CHOOSEFONTW,
-    CHOOSEFONT_FLAGS, CF_FORCEFONTEXIST, CF_INITTOLOGFONTSTRUCT, CF_LIMITSIZE, CF_SCREENFONTS,
+    CHOOSEFONT_FLAGS, CF_FORCEFONTEXIST, CF_INITTOLOGFONTSTRUCT, CF_LIMITSIZE, CF_NOSTYLESEL,
+    CF_SCREENFONTS,
     OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT,
     OFN_PATHMUSTEXIST, OPENFILENAMEW, OPEN_FILENAME_FLAGS,
 };
@@ -68,7 +69,8 @@ pub fn choose_editor_font(owner: HWND, current: Option<EditorFont>) -> Option<Ed
             CF_SCREENFONTS.0
                 | CF_INITTOLOGFONTSTRUCT.0
                 | CF_FORCEFONTEXIST.0
-                | CF_LIMITSIZE.0,
+                | CF_LIMITSIZE.0
+                | CF_NOSTYLESEL.0,
         ),
         nSizeMin: 6,
         nSizeMax: 72,
