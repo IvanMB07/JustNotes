@@ -62,8 +62,6 @@ impl Settings {
                     if let Ok(size) = value.parse::<u8>() {
                         if let Some(font) = settings.default_font {
                             settings.default_font = EditorFont::new(&font.family(), size).ok();
-                        } else if (6..=72).contains(&size) {
-                            settings.default_font = EditorFont::new("Tahoma", size).ok();
                         }
                     } else {
                         settings.default_font = None;
