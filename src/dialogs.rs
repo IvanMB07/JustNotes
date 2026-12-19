@@ -92,7 +92,7 @@ pub fn choose_editor_font(owner: HWND, current: Option<EditorFont>) -> Option<Ed
         .unwrap_or(logfont.lfFaceName.len());
     let family = String::from_utf16_lossy(&logfont.lfFaceName[..family_end]);
     let size_pt = ((dialog.iPointSize + 5) / 10).clamp(6, 72) as u8;
-     match EditorFont::new(&family, size_pt) {
+    match EditorFont::new(&family, size_pt) {
         Ok(font) => Some(font),
         Err(error) => {
             show_error(
