@@ -484,12 +484,15 @@ const DLG_BS_AUTOCHECKBOX: u32 = 0x0003;
 const SETTINGS_TITLE: &str = "Settings";
 const SETTINGS_WRAP_ID: u16 = 100;
 const SETTINGS_ZOOM_ID: u16 = 101;
+const SETTINGS_FONT_BUTTON_ID: u16 = 102;
+const SETTINGS_FONT_PREVIEW_ID: u16 = 103;
 /// Longest zoom text the settings dialog reads, in UTF-16 units including the terminator.
 const SETTINGS_ZOOM_CAPACITY: usize = 16;
 
 /// Values shared between the caller and the settings dialog procedure for one modal call.
 struct SettingsState {
     initial: Settings,
+    draft_font: Option<EditorFont>,
     result: Option<Settings>,
 }
 
@@ -500,6 +503,7 @@ pub fn prompt_settings(owner: HWND, current: &Settings) -> Option<Settings> {
     let template = pack_template_words(&words);
     let mut state = SettingsState {
         initial: *current,
+        draft_font: current.default_font,
         result: None,
     };
 
@@ -546,8 +550,8 @@ fn settings_spec() -> DialogSpec {
         ex_style: 0,
         x: 0,
         y: 0,
-        cx: 230,
-        cy: 92,
+        cx: 250,
+        cy: 132,
         title: SETTINGS_TITLE.to_string(),
         font_size: 8,
         font_name: "MS Shell Dlg".to_string(),
@@ -590,10 +594,43 @@ fn settings_spec() -> DialogSpec {
                 title: String::new(),
             },
             DialogItem {
+                style: DLG_WS_CHILD | DLG_WS_VISIBLE,
+                ex_style: 0,
+                x: 8,
+                y: 66,
+                cx: 214,
+                cy: 10,
+                id: u16::MAX,
+                class: ItemClass::Static,
+                title: "Font for new documents:".to_string(),
+            },
+            DialogItem {
+                style: DLG_WS_CHILD | DLG_WS_VISIBLE,
+                ex_style: 0,
+                x: 8,
+                y: 80,
+                cx: 150,
+                cy: 12,
+                id: SETTINGS_FONT_PREVIEW_ID,
+                class: ItemClass::Static,
+                title: "System default".to_string(),
+            },
+            DialogItem {
+                style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP,
+                ex_style: 0,
+                x: 164,
+                y: 78,
+                cx: 58,
+                cy: 16,
+                id: SETTINGS_FONT_BUTTON_ID,
+                class: ItemClass::Button,
+                title: "Choose...".to_string(),
+            },
+            DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP | DLG_BS_DEFPUSHBUTTON,
                 ex_style: 0,
-                x: 118,
-                y: 70,
+                x: 140,
+                y: 106,
                 cx: 50,
                 cy: 14,
                 id: IDOK.0 as u16,
@@ -603,8 +640,8 @@ fn settings_spec() -> DialogSpec {
             DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP,
                 ex_style: 0,
-                x: 172,
-                y: 70,
+                x: 194,
+                y: 106,
                 cx: 50,
                 cy: 14,
                 id: IDCANCEL.0 as u16,
@@ -641,12 +678,28 @@ unsafe extern "system" fn settings_prompt_proc(
                     SETTINGS_ZOOM_ID,
                     &state.initial.default_zoom.percent().to_string(),
                 );
+                set_font_preview(hwnd, state.draft_font);
             }
             1
         }
         WM_COMMAND => {
             // The control id is the low word of wParam; the notification code is the high word.
             let id = (wparam.0 & 0xFFFF) as i32;
+            if id == i32::from(SETTINGS_FONT_BUTTON_ID) {
+                let raw = unsafe {
+                    GetWindowLongPtrW(
+                        hwnd,
+                        WINDOW_LONG_PTR_INDEX(dialog_user_data_offset() as i32),
+                    )
+                } as *mut SettingsState;
+                if let Some(state) = unsafe { raw.as_mut() } {
+                    if let Some(font) = choose_editor_font(hwnd, state.draft_font) {
+                        state.draft_font = Some(font);
+                        set_font_preview(hwnd, state.draft_font);
+                    }
+                }
+                return 1;
+            }
             if id == IDOK.0 {
                 let zoom_text = read_dialog_text(hwnd, SETTINGS_ZOOM_ID);
                 let Some(zoom) = settings::parse_zoom(&zoom_text) else {
@@ -666,7 +719,7 @@ unsafe extern "system" fn settings_prompt_proc(
                     state.result = Some(Settings {
                         default_word_wrap: wrap,
                         default_zoom: zoom,
-                        default_font: None,
+                        default_font: state.draft_font,
                     });
                 }
                 // SAFETY: `hwnd` is the running dialog; EndDialog only marks it to close.
@@ -682,6 +735,14 @@ unsafe extern "system" fn settings_prompt_proc(
         }
         _ => 0,
     }
+}
+
+fn set_font_preview(hwnd: HWND, font: Option<EditorFont>) {
+    let text = font.map_or_else(
+        || "System default".to_string(),
+        |font| format!("{} — {} pt", font.family(), font.size_pt()),
+    );
+    set_dialog_text(hwnd, SETTINGS_FONT_PREVIEW_ID, &text);
 }
 
 fn set_dialog_text(hwnd: HWND, id: u16, text: &str) {
