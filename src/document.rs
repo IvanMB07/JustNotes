@@ -257,7 +257,16 @@ impl Document {
         self.zoom = zoom;
     }
 
-    /// The optional font profile for this document's editor view.\n    pub fn font(&self) -> Option<EditorFont> { self.font }\n\n    /// Change the document font without changing its text or modified state.\n    pub fn set_font(&mut self, font: Option<EditorFont>) { self.font = font; }\n\n    /// Get a display title for the document
+    /// The optional font profile for this document's editor view.
+    pub fn font(&self) -> Option<EditorFont> {
+        self.font
+    }
+
+    /// Change the document font without changing its text or modified state.
+    pub fn set_font(&mut self, font: Option<EditorFont>) {
+        self.font = font;
+    }
+\n    /// Get a display title for the document
     pub fn title(&self) -> String {
         match &self.path {
             Some(path) => path
