@@ -2391,10 +2391,47 @@ fn open_settings(hwnd: HWND) {
     }
 }
 
+/// Change only the active document's font profile; the saved defaults for future tabs
+/// remain untouched.
+fn change_active_font(hwnd: HWND) {
+    let Some((doc_id, current)) = with_state(hwnd, |state| {
+        let doc_id = state.app.active_id()?;
+        let current = state.app.document(doc_id)?.font();
+        Some((doc_id, current))
+    })
+    .flatten() else {
+        return;
+    };
+    let Some(font) = dialogs::choose_editor_font(hwnd, current) else {
+        return;
+    };
+    let _ = with_state(hwnd, |state| {
+        if let Some(document) = state.app.document_mut(doc_id) {
+            document.set_font(Some(font));
+        }
+    });
+    apply_document_zoom(hwnd, doc_id);
+}
+
+/// Restore the active document's native EDIT font without changing its content.
+fn reset_active_font(hwnd: HWND) {
+    let Some(doc_id) = with_state(hwnd, |state| state.app.active_id()).flatten() else {
+        return;
+    };
+    let _ = with_state(hwnd, |state| {
+        if let Some(document) = state.app.document_mut(doc_id) {
+            document.set_font(None);
+        }
+    });
+    apply_document_zoom(hwnd, doc_id);
+}
+
 fn handle_command(hwnd: HWND, command: Command) {
     match command {
         Command::New => new_document(hwnd),
         Command::Settings => open_settings(hwnd),
+        Command::ChangeFont => change_active_font(hwnd),
+        Command::ResetFont => reset_active_font(hwnd),
         Command::Open => open_document(hwnd),
         Command::Save => {
             let _ = save_active_document(hwnd, false);
