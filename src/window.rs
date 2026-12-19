@@ -42,6 +42,7 @@ use crate::recent::{self, RecentFiles};
 use crate::tabs::TabsState;
 use crate::theme;
 use crate::win32::to_wide_null;
+use crate::wrap;
 use crate::zoom::ZoomLevel;
 use crate::zoom_fonts::ZoomFonts;
 
@@ -246,7 +247,7 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
     }
 
     let tab_hwnd = create_tab_control(hwnd, hinstance)?;
-    let edit_hwnd = create_edit_control(hwnd, hinstance)?;
+    let edit_hwnd = create_edit_control(hwnd, hinstance, false)?;
     let new_tab_button_hwnd = create_new_tab_button(hwnd, hinstance)?;
     let menu_bar = menu::create_menu_bar()?;
     // SAFETY: `hwnd` is the live main window and `menu_bar` is a valid owned menu handle.
@@ -321,7 +322,11 @@ fn create_tab_control(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String
     .map_err(|error| format!("failed to create native tab control: {error}"))
 }
 
-fn create_edit_control(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String> {
+fn create_edit_control(
+    parent: HWND,
+    hinstance: HINSTANCE,
+    word_wrap: bool,
+) -> Result<HWND, String> {
     // SAFETY: `parent` is the live main window; "EDIT" and the empty title are static
     // null-terminated UTF-16 literals; the module instance is valid; the child control ID is
     // passed as the menu handle; no creation data is needed.
@@ -330,7 +335,7 @@ fn create_edit_control(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, Strin
             WINDOW_EX_STYLE(0),
             w!("EDIT"),
             w!(""),
-            WINDOW_STYLE(EDIT_STYLE),
+            WINDOW_STYLE(wrap::edit_style(EDIT_STYLE, word_wrap)),
             0,
             0,
             0,
@@ -1011,6 +1016,7 @@ fn activate_document(
     }
 
     apply_document_zoom(hwnd, doc_id);
+    sync_word_wrap_menu(hwnd, doc_id);
     // SAFETY: new_edit is a live child control on the current UI thread.
     let _ = unsafe { SetFocus(new_edit) };
     refresh_title(hwnd);
@@ -1047,7 +1053,7 @@ fn destroy_unregistered_edit(edit: HWND) -> Result<(), String> {
 
 fn add_document_tab(hwnd: HWND, hinstance: HINSTANCE, document: Document) -> bool {
     let previous_id = with_state(hwnd, |state| state.app.active_id()).flatten();
-    let edit = match create_edit_control(hwnd, hinstance) {
+    let edit = match create_edit_control(hwnd, hinstance, document.word_wrap()) {
         Ok(edit) => edit,
         Err(error) => {
             dialogs::show_error(hwnd, &error);
@@ -1471,6 +1477,174 @@ fn sync_zoom_menu(hwnd: HWND, percent: u16) {
     let _ = menu::refresh_zoom_label(menu_bar, percent);
 }
 
+/// Turn word wrap on or off for the active document. Its EDIT control is created again, because
+/// the wrap style is only read when a control is created. The text, selection, caret and modified
+/// state move to the new control. Undo history and the vertical scroll position do not move.
+fn toggle_word_wrap(hwnd: HWND) {
+    let Some((doc_id, wrap)) = with_state(hwnd, |state| {
+        let doc_id = state.app.active_id()?;
+        let wrap = state.app.document(doc_id)?.word_wrap();
+        Some((doc_id, wrap))
+    })
+    .flatten() else {
+        return;
+    };
+    if let Err(error) = recreate_edit_with_wrap(hwnd, doc_id, !wrap) {
+        dialogs::show_error(hwnd, &error);
+    }
+    sync_word_wrap_menu(hwnd, doc_id);
+}
+
+fn recreate_edit_with_wrap(
+    hwnd: HWND,
+    doc_id: crate::document::DocumentId,
+    wrap: bool,
+) -> Result<(), String> {
+    let old_edit = with_state(hwnd, |state| state.tabs.get_edit_hwnd(doc_id))
+        .flatten()
+        .ok_or_else(|| "editor control is not initialized".to_string())?;
+    let units = edit_text_units(old_edit)?;
+    let (selection_start, selection_end) = edit_selection(old_edit);
+    let modified = edit_is_modified(old_edit);
+
+    // SAFETY: A null module name requests the handle of the current executable module, which
+    // stays valid for the process lifetime; it is the same handle used when the window was made.
+    let hinstance: HINSTANCE = unsafe { GetModuleHandleW(None) }
+        .map_err(|error| format!("failed to get module handle: {error}"))?
+        .into();
+    let new_edit = create_edit_control(hwnd, hinstance, wrap)?;
+    if let Err(error) = copy_text_to_edit(
+        hwnd,
+        new_edit,
+        &units,
+        (selection_start, selection_end),
+        modified,
+    ) {
+        discard_new_edit(new_edit);
+        return Err(error);
+    }
+    if let Err(error) = associate_replacement(hwnd, doc_id, old_edit, new_edit, wrap) {
+        discard_new_edit(new_edit);
+        return Err(error);
+    }
+
+    // SAFETY: `new_edit` is the live replacement control; ShowWindow changes only its visibility.
+    let _ = unsafe { ShowWindow(new_edit, SW_SHOWNORMAL) };
+    apply_document_zoom(hwnd, doc_id);
+    // SAFETY: `old_edit` is no longer associated with any document, so it is destroyed exactly once.
+    let _ = unsafe { DestroyWindow(old_edit) };
+    // SAFETY: `new_edit` is live; SetFocus takes no pointers and keeps typing in the editor.
+    let _ = unsafe { SetFocus(new_edit) };
+    Ok(())
+}
+
+/// Size the new control and copy the text, selection and modified flag into it. Change
+/// notifications are suppressed, because the copy is not an edit by the user.
+fn copy_text_to_edit(
+    hwnd: HWND,
+    edit: HWND,
+    units: &[u16],
+    selection: (u32, u32),
+    modified: bool,
+) -> Result<(), String> {
+    resize_edit_to_client(hwnd, edit)?;
+    let mut text = units.to_vec();
+    text.push(0);
+    set_suppress_change(hwnd, true)?;
+    // SAFETY: `edit` is the live new EDIT control; `text` is a live null-terminated UTF-16
+    // buffer that WM_SETTEXT copies. The other messages take integers only and run synchronously.
+    let set_result = unsafe {
+        let result = SendMessageW(edit, WM_SETTEXT, WPARAM(0), LPARAM(text.as_ptr() as isize));
+        let _ = SendMessageW(
+            edit,
+            EM_SETSEL,
+            WPARAM(selection.0 as usize),
+            LPARAM(selection.1 as isize),
+        );
+        let _ = SendMessageW(edit, EM_SETMODIFY, WPARAM(usize::from(modified)), LPARAM(0));
+        result
+    };
+    let _ = set_suppress_change(hwnd, false);
+    if set_result.0 == 0 {
+        return Err("failed to copy text into the new editor".to_string());
+    }
+    Ok(())
+}
+
+/// Make `new_edit` the control of `doc_id` and retire `old_edit` from the tab map. Only the map is
+/// changed here; the old control is destroyed by the caller once the new one is in place.
+fn associate_replacement(
+    hwnd: HWND,
+    doc_id: crate::document::DocumentId,
+    old_edit: HWND,
+    new_edit: HWND,
+    wrap: bool,
+) -> Result<(), String> {
+    with_state(hwnd, |state| {
+        state
+            .tabs
+            .remove_tab(doc_id)
+            .map_err(|error| format!("failed to replace EDIT association: {error}"))?;
+        if let Err(error) = state.tabs.add_tab(doc_id, new_edit) {
+            let _ = state.tabs.add_tab(doc_id, old_edit);
+            return Err(format!("failed to register the new EDIT control: {error}"));
+        }
+        let document = state
+            .app
+            .document_mut(doc_id)
+            .ok_or_else(|| "the document is no longer open".to_string())?;
+        document.set_word_wrap(wrap);
+        Ok(())
+    })
+    .unwrap_or_else(|| Err("window state is not initialized".to_string()))
+}
+
+/// Destroy a control that was created for a replacement and is not associated with a document.
+fn discard_new_edit(edit: HWND) {
+    // SAFETY: `edit` was created by the failed replacement and is not referenced by any document.
+    let _ = unsafe { DestroyWindow(edit) };
+}
+
+fn edit_selection(edit: HWND) -> (u32, u32) {
+    let mut start: u32 = 0;
+    let mut end: u32 = 0;
+    // SAFETY: `edit` is the live EDIT control; both pointers are valid writable DWORDs for the
+    // duration of the synchronous EM_GETSEL call.
+    let _ = unsafe {
+        SendMessageW(
+            edit,
+            EM_GETSEL,
+            WPARAM(&mut start as *mut u32 as usize),
+            LPARAM(&mut end as *mut u32 as isize),
+        )
+    };
+    (start, end)
+}
+
+fn edit_is_modified(edit: HWND) -> bool {
+    // SAFETY: `edit` is the live EDIT control; EM_GETMODIFY takes no pointers.
+    unsafe { SendMessageW(edit, EM_GETMODIFY, WPARAM(0), LPARAM(0)) }.0 != 0
+}
+
+/// Show whether word wrap is on for `doc_id` in the View menu.
+fn sync_word_wrap_menu(hwnd: HWND, doc_id: crate::document::DocumentId) {
+    let Some(wrap) = with_state(hwnd, |state| {
+        state
+            .app
+            .document(doc_id)
+            .map(|document| document.word_wrap())
+    })
+    .flatten() else {
+        return;
+    };
+    // SAFETY: GetMenu takes no pointers and returns the menu bar owned by the window, or null.
+    let menu_bar = unsafe { GetMenu(hwnd) };
+    if menu_bar.0.is_null() {
+        return;
+    }
+    let _ = menu::refresh_word_wrap_check(menu_bar, wrap);
+}
+
 /// Insert the local short date and time at the caret, replacing any selection.
 /// The insertion is one undoable change, marks the document modified and keeps focus on the EDIT.
 fn insert_date_time(hwnd: HWND) {
@@ -1846,6 +2020,7 @@ fn handle_command(hwnd: HWND, command: Command) {
         Command::ZoomIn => change_zoom(hwnd, ZoomLevel::zoom_in),
         Command::ZoomOut => change_zoom(hwnd, ZoomLevel::zoom_out),
         Command::RestoreDefaultZoom => change_zoom(hwnd, ZoomLevel::restore_default),
+        Command::ToggleWordWrap => toggle_word_wrap(hwnd),
         Command::ClearRecentFiles => clear_recent_files(hwnd),
         Command::About => dialogs::show_about(hwnd),
     }

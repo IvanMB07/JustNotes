@@ -238,3 +238,50 @@ cargo test --all-targets
 cargo check
 cargo build --release
 ```
+
+
+## B5 — Word wrap (View → Word Wrap)
+
+Policy: off by default. The setting is kept per document, so each tab has its own. The wrap style of the EDIT control is only read when the control is created, so toggling creates the active tab's EDIT control again. The text, the selection, the caret and the modified state are copied to it. Undo history and the vertical scroll position are not copied (see limitations). The View menu shows a check mark for the active document.
+
+### Automated (Linux harness, observed)
+
+| ID | Criterion | Status |
+|---|---|---|
+| P3-W-A01 | With wrap on, the EDIT style loses `ES_AUTOHSCROLL` and `WS_HSCROLL` and keeps every other bit; applying wrap on twice gives the same style. | Automated |
+| P3-W-A02 | Every document constructor starts with wrap off; changing wrap does not mark the document modified or change its text; each document keeps its own setting. | Automated |
+
+### Windows (manual, not yet run)
+
+| ID | Procedure | Expected |
+|---|---|---|
+| P3-W-M01 | Start JustNotes, type a line longer than the window and open View → Word Wrap. | Wrap starts off: the line scrolls horizontally and the item has no check mark. |
+| P3-W-M02 | Choose View → Word Wrap. | A check mark appears; the long line wraps at the window width; no horizontal scroll bar. |
+| P3-W-M03 | Choose View → Word Wrap again. | The check mark goes; horizontal scrolling returns. |
+| P3-W-M04 | With wrap on, resize the window wider and narrower. | The lines rewrap to the new width. |
+| P3-W-M05 | Open two tabs. Turn wrap on in one only. | The other tab stays unwrapped; the check mark follows the active tab. |
+| P3-W-M06 | Switch between the two tabs several times. | Each tab keeps its own setting and its text. |
+| P3-W-M07 | Toggle wrap ten times in a row. | No text is lost or duplicated. |
+| P3-W-M08 | Select a word in the middle of a line, then toggle wrap. | The same text stays selected and the caret stays at the same character. |
+| P3-W-M09 | Toggle wrap on an unmodified document. | The title shows no `*`. On a modified document, the `*` stays. |
+| P3-W-M10 | Save, close and open the document again, with wrap on and off. | The text is unchanged and the wrap setting is not saved in the file. |
+| P3-W-M11 | Set a zoom level, then toggle wrap. | The zoom stays for that document. |
+| P3-W-M12 | Toggle wrap, then type. | The text goes to the editor at the caret; focus stays in the editor. |
+
+### Known limitations (B5)
+
+- Toggling wrap creates a new EDIT control, so the undo history of that tab is reset. Ctrl+Z only undoes changes made after the toggle.
+- The vertical scroll position is not kept. The caret stays at the same character and is scrolled into view by Windows.
+- The setting is per document. Notepad applies wrap to the whole window; this was chosen so that each tab keeps its own view, as zoom does.
+- No keyboard shortcut is defined, because the specification does not name one.
+- The Win32 code was written without a Windows compiler in this environment. The first Windows build is the first compile of this code.
+
+### Commands to run on Windows
+
+```
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test --all-targets
+cargo check
+cargo build --release
+```

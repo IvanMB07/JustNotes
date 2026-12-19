@@ -8,10 +8,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_V, VK_W, VK_X, VK_Y, VK_Z,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreateAcceleratorTableW, CreateMenu, CreatePopupMenu, DeleteMenu,
+    AppendMenuW, CheckMenuItem, CreateAcceleratorTableW, CreateMenu, CreatePopupMenu, DeleteMenu,
     DestroyAcceleratorTable, DestroyMenu, GetMenuItemCount, GetSubMenu, ModifyMenuW, ACCEL,
-    ACCEL_VIRT_FLAGS, FCONTROL, FSHIFT, FVIRTKEY, HACCEL, HMENU, MENU_ITEM_FLAGS, MF_BYPOSITION,
-    MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING,
+    ACCEL_VIRT_FLAGS, FCONTROL, FSHIFT, FVIRTKEY, HACCEL, HMENU, MENU_ITEM_FLAGS, MF_BYCOMMAND,
+    MF_BYPOSITION, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED,
 };
 
 use crate::recent;
@@ -41,11 +41,12 @@ pub enum Command {
     ZoomIn,
     ZoomOut,
     RestoreDefaultZoom,
+    ToggleWordWrap,
 }
 
 impl Command {
     /// All commands in stable order.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -67,6 +68,7 @@ impl Command {
         Self::ZoomIn,
         Self::ZoomOut,
         Self::RestoreDefaultZoom,
+        Self::ToggleWordWrap,
     ];
 
     /// Win32 menu/accelerator identifier for this command.
@@ -93,6 +95,7 @@ impl Command {
             Self::ZoomIn => 1019,
             Self::ZoomOut => 1020,
             Self::RestoreDefaultZoom => 1021,
+            Self::ToggleWordWrap => 1022,
         }
     }
 
@@ -152,7 +155,11 @@ const ZOOM_ITEMS: &[MenuItem] = &[
     MenuItem::Caption(w!("Current zoom: 100%")),
 ];
 
-const VIEW_ITEMS: &[MenuItem] = &[MenuItem::Zoom];
+const VIEW_ITEMS: &[MenuItem] = &[
+    MenuItem::Zoom,
+    MenuItem::Separator,
+    MenuItem::Command(Command::ToggleWordWrap, w!("&Word Wrap")),
+];
 
 const HELP_ITEMS: &[MenuItem] = &[MenuItem::Command(Command::About, w!("&About JustNotes"))];
 
@@ -403,6 +410,29 @@ fn append_zoom_submenu(popup: HMENU) -> windows::core::Result<()> {
         // SAFETY: AppendMenuW failed, so `submenu` is not attached and is still owned here.
         let _ = unsafe { DestroyMenu(submenu) };
         return Err(error);
+    }
+    Ok(())
+}
+
+/// Show whether word wrap is on for the active document, with a check mark on View → Word Wrap.
+pub fn refresh_word_wrap_check(menu_bar: HMENU, wrap: bool) -> Result<(), String> {
+    // SAFETY: GetSubMenu takes no pointers and returns a handle owned by `menu_bar`, or null.
+    let view_menu = unsafe { GetSubMenu(menu_bar, VIEW_MENU_POSITION) };
+    if view_menu.0.is_null() {
+        return Err("the View menu is missing".to_string());
+    }
+    let check = if wrap { MF_CHECKED } else { MF_UNCHECKED };
+    // SAFETY: `view_menu` is a live submenu; the item is found by command identifier. CheckMenuItem
+    // takes no pointers and returns (DWORD)-1 when the item does not exist.
+    let previous = unsafe {
+        CheckMenuItem(
+            view_menu,
+            Command::ToggleWordWrap.id() as u32,
+            MF_BYCOMMAND.0 | check.0,
+        )
+    };
+    if previous == u32::MAX {
+        return Err("the View menu has no Word Wrap entry".to_string());
     }
     Ok(())
 }

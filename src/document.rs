@@ -55,6 +55,8 @@ pub struct Document {
     eol_mixed: bool,
     /// Editor zoom for this document's view. Not file content and not saved.
     zoom: ZoomLevel,
+    /// Whether long lines wrap at the window width in this document's editor view.
+    word_wrap: bool,
 }
 
 /// What a save must do with the document's line endings.
@@ -80,6 +82,7 @@ impl Document {
             eol_format: EolFormat::Crlf,
             eol_mixed: false,
             zoom: ZoomLevel::DEFAULT,
+            word_wrap: false,
         }
     }
 
@@ -94,6 +97,7 @@ impl Document {
             eol_format: EolFormat::Crlf,
             eol_mixed: false,
             zoom: ZoomLevel::DEFAULT,
+            word_wrap: false,
         }
     }
 
@@ -109,6 +113,7 @@ impl Document {
             eol_format: profile.map_or(EolFormat::Crlf, |p| p.dominant),
             eol_mixed: profile.is_some_and(|p| p.mixed),
             zoom: ZoomLevel::DEFAULT,
+            word_wrap: false,
         }
     }
 
@@ -226,6 +231,16 @@ impl Document {
         self.eol_format = eol_format;
     }
 
+    /// Whether word wrap is on for this document's editor view.
+    pub fn word_wrap(&self) -> bool {
+        self.word_wrap
+    }
+
+    /// Turn word wrap on or off. Content and modified state are not affected.
+    pub fn set_word_wrap(&mut self, wrap: bool) {
+        self.word_wrap = wrap;
+    }
+
     /// The zoom level of this document's editor view.
     pub fn zoom(&self) -> ZoomLevel {
         self.zoom
@@ -279,6 +294,34 @@ mod tests {
         assert_eq!(document.zoom().percent(), 150);
         assert!(!document.is_modified(), "zoom is view state, not an edit");
         assert_eq!(document.content(), "");
+    }
+
+    #[test]
+    fn word_wrap_starts_off_in_every_constructor() {
+        assert!(!Document::new().word_wrap());
+        assert!(!Document::with_path(PathBuf::from("a.txt")).word_wrap());
+        assert!(
+            !Document::from_loaded(PathBuf::from("a.txt"), String::new(), Encoding::Utf8)
+                .word_wrap()
+        );
+    }
+
+    #[test]
+    fn set_word_wrap_changes_only_the_view_setting() {
+        let mut document = Document::new();
+        document.set_word_wrap(true);
+        assert!(document.word_wrap());
+        assert!(!document.is_modified(), "wrap is view state, not an edit");
+        assert_eq!(document.content(), "");
+    }
+
+    #[test]
+    fn word_wrap_is_kept_per_document() {
+        let mut first = Document::new();
+        let second = Document::new();
+        first.set_word_wrap(true);
+        assert!(first.word_wrap());
+        assert!(!second.word_wrap());
     }
 
     #[test]

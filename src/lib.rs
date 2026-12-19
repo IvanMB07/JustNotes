@@ -16,5 +16,6 @@ pub mod tabs;
 pub mod theme;
 pub mod win32;
 pub mod window;
+pub mod wrap;
 pub mod zoom;
 pub mod zoom_fonts;
