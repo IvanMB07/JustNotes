@@ -804,7 +804,9 @@ fn set_font_preview(hwnd: HWND, state: &mut SettingsState) {
     } else {
         HFONT(null_mut())
     };
-    let preview = unsafe { GetDlgItem(hwnd, i32::from(SETTINGS_FONT_PREVIEW_ID)) };
+    let Ok(preview) = (unsafe { GetDlgItem(hwnd, i32::from(SETTINGS_FONT_PREVIEW_ID)) }) else {
+        return;
+    };
     // SAFETY: preview is a child control of this live dialog; next remains owned by state.
     // Passing a null handle restores the control's system font.
     let _ = unsafe { SendMessageW(preview, WM_SETFONT, WPARAM(next.0 as usize), LPARAM(1)) };
