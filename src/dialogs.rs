@@ -28,7 +28,6 @@ use crate::dialog_template::{
     build_dialog_template, dialog_user_data_offset, DialogItem, DialogSpec, ItemClass, DS_SETFONT,
 };
 use crate::settings::{self, Settings};
-use crate::font::EditorFont;
 use crate::win32::to_wide_null;
 
 const APP_TITLE: PCWSTR = w!("JustNotes");
