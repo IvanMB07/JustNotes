@@ -785,6 +785,9 @@ fn set_font_preview(hwnd: HWND, state: &mut SettingsState) {
     );
     set_dialog_text(hwnd, SETTINGS_FONT_PREVIEW_ID, &text);
 
+    let Ok(preview) = (unsafe { GetDlgItem(hwnd, i32::from(SETTINGS_FONT_PREVIEW_ID)) }) else {
+        return;
+    };
     let next = if let Some(profile) = state.draft_font {
         let mut logfont = LOGFONTW {
             lfHeight: profile.font_height(96),
@@ -803,9 +806,6 @@ fn set_font_preview(hwnd: HWND, state: &mut SettingsState) {
         unsafe { CreateFontIndirectW(&logfont) }
     } else {
         HFONT(null_mut())
-    };
-    let Ok(preview) = (unsafe { GetDlgItem(hwnd, i32::from(SETTINGS_FONT_PREVIEW_ID)) }) else {
-        return;
     };
     // SAFETY: preview is a child control of this live dialog; next remains owned by state.
     // Passing a null handle restores the control's system font.
