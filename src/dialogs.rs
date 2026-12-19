@@ -680,7 +680,7 @@ unsafe extern "system" fn settings_prompt_proc(
                 )
             };
             // SAFETY: the same pointer, read during initialization only.
-            if let Some(state) = unsafe { (lparam.0 as *const SettingsState).as_ref() } {
+            if let Some(state) = unsafe { (lparam.0 as *mut SettingsState).as_mut() } {
                 set_dialog_checked(hwnd, SETTINGS_WRAP_ID, state.initial.default_word_wrap);
                 set_dialog_text(
                     hwnd,
@@ -768,11 +768,10 @@ fn set_font_preview(hwnd: HWND, state: &mut SettingsState) {
     } else {
         HFONT(null_mut())
     };
-    if !next.0.is_null() {
-        let preview = unsafe { GetDlgItem(hwnd, i32::from(SETTINGS_FONT_PREVIEW_ID)) };
-        // SAFETY: preview is a child control of this live dialog; next remains owned by state.
-        let _ = unsafe { SendMessageW(preview, WM_SETFONT, WPARAM(next.0 as usize), LPARAM(1)) };
-    }
+    let preview = unsafe { GetDlgItem(hwnd, i32::from(SETTINGS_FONT_PREVIEW_ID)) };
+    // SAFETY: preview is a child control of this live dialog; next remains owned by state.
+    // Passing a null handle restores the control's system font.
+    let _ = unsafe { SendMessageW(preview, WM_SETFONT, WPARAM(next.0 as usize), LPARAM(1)) };
     let previous = std::mem::replace(&mut state.preview_font, next);
     if !previous.0.is_null() {
         // SAFETY: the preview control has already been switched to next, or uses its system font.
