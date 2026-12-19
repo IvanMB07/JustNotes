@@ -493,6 +493,7 @@ const SETTINGS_WRAP_ID: u16 = 100;
 const SETTINGS_ZOOM_ID: u16 = 101;
 const SETTINGS_FONT_BUTTON_ID: u16 = 102;
 const SETTINGS_FONT_PREVIEW_ID: u16 = 103;
+const SETTINGS_FONT_RESET_ID: u16 = 104;
 /// Longest zoom text the settings dialog reads, in UTF-16 units including the terminator.
 const SETTINGS_ZOOM_CAPACITY: usize = 16;
 
@@ -618,7 +619,7 @@ fn settings_spec() -> DialogSpec {
                 ex_style: 0,
                 x: 8,
                 y: 80,
-                cx: 150,
+                cx: 130,
                 cy: 12,
                 id: SETTINGS_FONT_PREVIEW_ID,
                 class: ItemClass::Static,
@@ -627,13 +628,24 @@ fn settings_spec() -> DialogSpec {
             DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP,
                 ex_style: 0,
-                x: 164,
+                x: 144,
                 y: 78,
                 cx: 58,
                 cy: 16,
                 id: SETTINGS_FONT_BUTTON_ID,
                 class: ItemClass::Button,
                 title: "Choose...".to_string(),
+            },
+            DialogItem {
+                style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP,
+                ex_style: 0,
+                x: 8,
+                y: 106,
+                cx: 72,
+                cy: 14,
+                id: SETTINGS_FONT_RESET_ID,
+                class: ItemClass::Button,
+                title: "System font".to_string(),
             },
             DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP | DLG_BS_DEFPUSHBUTTON,
@@ -694,6 +706,19 @@ unsafe extern "system" fn settings_prompt_proc(
         WM_COMMAND => {
             // The control id is the low word of wParam; the notification code is the high word.
             let id = (wparam.0 & 0xFFFF) as i32;
+            if id == i32::from(SETTINGS_FONT_RESET_ID) {
+                let raw = unsafe {
+                    GetWindowLongPtrW(
+                        hwnd,
+                        WINDOW_LONG_PTR_INDEX(dialog_user_data_offset() as i32),
+                    )
+                } as *mut SettingsState;
+                if let Some(state) = unsafe { raw.as_mut() } {
+                    state.draft_font = None;
+                    set_font_preview(hwnd, state);
+                }
+                return 1;
+            }
             if id == i32::from(SETTINGS_FONT_BUTTON_ID) {
                 let raw = unsafe {
                     GetWindowLongPtrW(
