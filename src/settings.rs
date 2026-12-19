@@ -7,18 +7,22 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::document::{Document, Encoding};
+use crate::font::EditorFont;
 use crate::file::{write_text_file, FileError};
 use crate::zoom::{ZoomLevel, MAX_ZOOM, MIN_ZOOM};
 
 const SETTINGS_FILE: &str = "settings.txt";
 const WORD_WRAP_KEY: &str = "word_wrap";
 const ZOOM_KEY: &str = "zoom";
+const FONT_FAMILY_KEY: &str = "font_family";
+const FONT_SIZE_KEY: &str = "font_size";
 
 /// The preferences that apply to documents created in this session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Settings {
     pub default_word_wrap: bool,
     pub default_zoom: ZoomLevel,
+    pub default_font: Option<EditorFont>,
 }
 
 impl Default for Settings {
@@ -26,6 +30,7 @@ impl Default for Settings {
         Self {
             default_word_wrap: false,
             default_zoom: ZoomLevel::DEFAULT,
+            default_font: None,
         }
     }
 }
@@ -49,6 +54,21 @@ impl Settings {
                 ZOOM_KEY => {
                     settings.default_zoom = parse_zoom(value).unwrap_or(defaults.default_zoom);
                 }
+                FONT_FAMILY_KEY => {
+                    let size = settings.default_font.map_or(10, |font| font.size_pt());
+                    settings.default_font = EditorFont::new(value, size).ok();
+                }
+                FONT_SIZE_KEY => {
+                    if let Ok(size) = value.parse::<u8>() {
+                        if let Some(font) = settings.default_font {
+                            settings.default_font = EditorFont::new(&font.family(), size).ok();
+                        } else if (6..=72).contains(&size) {
+                            settings.default_font = EditorFont::new("Tahoma", size).ok();
+                        }
+                    } else {
+                        settings.default_font = None;
+                    }
+                }
                 _ => {}
             }
         }
@@ -59,8 +79,10 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let wrap = if self.default_word_wrap { "on" } else { "off" };
         format!(
-            "{WORD_WRAP_KEY}={wrap}\n{ZOOM_KEY}={}\n",
-            self.default_zoom.percent()
+            "{WORD_WRAP_KEY}={wrap}\n{ZOOM_KEY}={}\n{FONT_FAMILY_KEY}={}\n{FONT_SIZE_KEY}={}\n",
+            self.default_zoom.percent(),
+            self.default_font.map_or_else(String::new, |font| font.family()),
+            self.default_font.map_or(10, |font| font.size_pt())
         )
     }
 
@@ -69,6 +91,7 @@ impl Settings {
     pub fn apply_to_new_document(&self, document: &mut Document) {
         document.set_word_wrap(self.default_word_wrap);
         document.set_zoom(self.default_zoom);
+        document.set_font(self.default_font);
     }
 }
 
@@ -148,6 +171,7 @@ mod tests {
         Settings {
             default_word_wrap: wrap,
             default_zoom: ZoomLevel::from_percent(zoom),
+            default_font: None,
         }
     }
 
