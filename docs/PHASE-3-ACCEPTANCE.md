@@ -338,3 +338,42 @@ cargo check
 cargo build --release
 cargo run
 ```
+
+## Persistent settings (Settings... in the File menu, ADR-0012)
+
+Two defaults are saved in `%LOCALAPPDATA%\JustNotes\settings.txt`: Word Wrap and zoom for new documents. Documents that are already open are not changed, and each document keeps its own Word Wrap and zoom after it is created.
+
+### Automated (Linux harness, observed)
+
+- `settings.rs` has 17 tests: defaults, valid and invalid Word Wrap and zoom values, zoom limits, unknown and garbage lines, byte order mark, round trip, zoom input rule, missing file, corrupt bytes, save and load between runs, folder creation, save failure, defaults applied to new documents only, and the storage path.
+- Harness result: 212 passed, 23 failed. The 23 failures are the pre-existing Windows-path baseline.
+- The Win32 code (`dialogs.rs`, `window.rs`, `menu.rs`) was not compiled against the Windows target here. Only rustfmt and the signature checks ran on it.
+
+### Windows (manual, not yet run)
+
+- P3-S-M01: With no settings file, File → Settings shows Word wrap off and zoom 100.
+- P3-S-M02: Set Word wrap on and zoom 150, press OK. A new tab (Ctrl+N) starts with word wrap on and zoom 150; tabs that were already open do not change.
+- P3-S-M03: `%LOCALAPPDATA%\JustNotes\settings.txt` contains `word_wrap=on` and `zoom=150`.
+- P3-S-M04: Close and reopen JustNotes. The first tab and a new tab use the saved defaults.
+- P3-S-M05: Press Cancel after changing values. The dialog closes, the current defaults stay the same, and the file keeps its previous content.
+- P3-S-M06: Enter zoom 49, 301 or `abc` and press OK. A message appears, the dialog stays open, and nothing is saved until a valid value is entered.
+- P3-S-M07: Replace the file with random bytes and start the application. It starts with word wrap off and zoom 100.
+- P3-S-M08: Make the folder read-only and press OK with a change. The dialog reports that the defaults could not be saved, but new tabs use the new values for this session.
+- P3-S-M09: Word wrap and zoom changed in one tab do not affect another tab.
+
+### Known limitations (settings)
+
+- Only Word Wrap and zoom are saved. Fonts, themes and window geometry are later tasks.
+- Opened files also take the defaults when they get a tab, because they are new tabs in the session.
+
+### Commands to run on Windows
+
+```powershell
+git pull --ff-only
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test --all-targets
+cargo check
+cargo build --release
+cargo run
+```

@@ -13,6 +13,9 @@ use windows::Win32::UI::Controls::Dialogs::{
     OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
     OPEN_FILENAME_FLAGS,
 };
+use windows::Win32::UI::Controls::{
+    CheckDlgButton, IsDlgButtonChecked, BST_CHECKED, BST_UNCHECKED,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     DialogBoxIndirectParamW, EndDialog, GetDlgItemTextW, GetWindowLongPtrW, MessageBoxW,
     SetDlgItemTextW, SetWindowLongPtrW, DLGTEMPLATE, IDCANCEL, IDNO, IDOK, IDYES, MB_DEFBUTTON2,
@@ -24,6 +27,7 @@ use crate::app::SaveChoice;
 use crate::dialog_template::{
     build_dialog_template, dialog_user_data_offset, DialogItem, DialogSpec, ItemClass, DS_SETFONT,
 };
+use crate::settings::{self, Settings};
 use crate::win32::to_wide_null;
 
 const APP_TITLE: PCWSTR = w!("JustNotes");
@@ -446,4 +450,232 @@ mod tests {
             SaveChoice::Cancel
         );
     }
+}
+
+const DLG_BS_AUTOCHECKBOX: u32 = 0x0003;
+const SETTINGS_TITLE: &str = "Settings";
+const SETTINGS_WRAP_ID: u16 = 100;
+const SETTINGS_ZOOM_ID: u16 = 101;
+/// Longest zoom text the settings dialog reads, in UTF-16 units including the terminator.
+const SETTINGS_ZOOM_CAPACITY: usize = 16;
+
+/// Values shared between the caller and the settings dialog procedure for one modal call.
+struct SettingsState {
+    initial: Settings,
+    result: Option<Settings>,
+}
+
+/// Show the modal Settings dialog, filled with `current`. Returns the values confirmed with OK, or
+/// `None` when cancelled or when the dialog cannot be shown (after reporting the failure).
+pub fn prompt_settings(owner: HWND, current: &Settings) -> Option<Settings> {
+    let words = build_dialog_template(&settings_spec());
+    let template = pack_template_words(&words);
+    let mut state = SettingsState {
+        initial: *current,
+        result: None,
+    };
+
+    // SAFETY: A null module name requests the current executable module, which stays valid for
+    // the process lifetime and is not owned by this function.
+    let hinstance: HINSTANCE = match unsafe { GetModuleHandleW(None) } {
+        Ok(module) => module.into(),
+        Err(error) => {
+            show_error(
+                owner,
+                &format!("Could not open the Settings dialog: {error}"),
+            );
+            return None;
+        }
+    };
+    // SAFETY: `template` holds a complete DLGTEMPLATE in 4-byte aligned memory that lives until
+    // this modal call returns. `state` also lives until then, and the dialog procedure reaches
+    // it only through the init parameter. `owner` is the live main window or null.
+    let outcome = unsafe {
+        DialogBoxIndirectParamW(
+            hinstance,
+            template.as_ptr().cast::<DLGTEMPLATE>(),
+            owner,
+            Some(settings_prompt_proc),
+            LPARAM(&mut state as *mut SettingsState as isize),
+        )
+    };
+    if outcome == -1 {
+        show_error(owner, "Could not open the Settings dialog.");
+        return None;
+    }
+    state.result
+}
+
+fn settings_spec() -> DialogSpec {
+    let check_style = DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP | DLG_BS_AUTOCHECKBOX;
+    DialogSpec {
+        style: DLG_WS_POPUP
+            | DLG_WS_CAPTION
+            | DLG_WS_SYSMENU
+            | DLG_DS_MODALFRAME
+            | DLG_DS_CENTER
+            | DS_SETFONT,
+        ex_style: 0,
+        x: 0,
+        y: 0,
+        cx: 230,
+        cy: 92,
+        title: SETTINGS_TITLE.to_string(),
+        font_size: 8,
+        font_name: "MS Shell Dlg".to_string(),
+        items: vec![
+            DialogItem {
+                style: check_style,
+                ex_style: 0,
+                x: 8,
+                y: 8,
+                cx: 214,
+                cy: 12,
+                id: SETTINGS_WRAP_ID,
+                class: ItemClass::Button,
+                title: "&Word wrap in new documents".to_string(),
+            },
+            DialogItem {
+                style: DLG_WS_CHILD | DLG_WS_VISIBLE,
+                ex_style: 0,
+                x: 8,
+                y: 30,
+                cx: 214,
+                cy: 10,
+                id: u16::MAX,
+                class: ItemClass::Static,
+                title: "&Zoom in new documents (50 to 300 %):".to_string(),
+            },
+            DialogItem {
+                style: DLG_WS_CHILD
+                    | DLG_WS_VISIBLE
+                    | DLG_WS_BORDER
+                    | DLG_WS_TABSTOP
+                    | DLG_ES_AUTOHSCROLL,
+                ex_style: 0,
+                x: 8,
+                y: 42,
+                cx: 60,
+                cy: 14,
+                id: SETTINGS_ZOOM_ID,
+                class: ItemClass::Edit,
+                title: String::new(),
+            },
+            DialogItem {
+                style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP | DLG_BS_DEFPUSHBUTTON,
+                ex_style: 0,
+                x: 118,
+                y: 70,
+                cx: 50,
+                cy: 14,
+                id: IDOK.0 as u16,
+                class: ItemClass::Button,
+                title: "OK".to_string(),
+            },
+            DialogItem {
+                style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP,
+                ex_style: 0,
+                x: 172,
+                y: 70,
+                cx: 50,
+                cy: 14,
+                id: IDCANCEL.0 as u16,
+                class: ItemClass::Button,
+                title: "Cancel".to_string(),
+            },
+        ],
+    }
+}
+
+// SAFETY NOTE: runs only inside DialogBoxIndirectParamW on the UI thread, while the caller keeps
+// the SettingsState alive; the state pointer is read back from the dialog's user data slot.
+unsafe extern "system" fn settings_prompt_proc(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> isize {
+    match message {
+        WM_INITDIALOG => {
+            // SAFETY: `lparam` is the &mut SettingsState from prompt_settings, alive for this call.
+            let _ = unsafe {
+                SetWindowLongPtrW(
+                    hwnd,
+                    WINDOW_LONG_PTR_INDEX(dialog_user_data_offset() as i32),
+                    lparam.0,
+                )
+            };
+            // SAFETY: the same pointer, read during initialization only.
+            if let Some(state) = unsafe { (lparam.0 as *const SettingsState).as_ref() } {
+                set_dialog_checked(hwnd, SETTINGS_WRAP_ID, state.initial.default_word_wrap);
+                set_dialog_text(
+                    hwnd,
+                    SETTINGS_ZOOM_ID,
+                    &state.initial.default_zoom.percent().to_string(),
+                );
+            }
+            1
+        }
+        WM_COMMAND => {
+            // The control id is the low word of wParam; the notification code is the high word.
+            let id = (wparam.0 & 0xFFFF) as i32;
+            if id == IDOK.0 {
+                let zoom_text = read_dialog_text(hwnd, SETTINGS_ZOOM_ID);
+                let Some(zoom) = settings::parse_zoom(&zoom_text) else {
+                    show_error(hwnd, "Enter a zoom from 50 to 300 percent.");
+                    return 1;
+                };
+                let wrap = is_dialog_checked(hwnd, SETTINGS_WRAP_ID);
+                // SAFETY: the user data holds the state pointer stored in WM_INITDIALOG.
+                let raw = unsafe {
+                    GetWindowLongPtrW(
+                        hwnd,
+                        WINDOW_LONG_PTR_INDEX(dialog_user_data_offset() as i32),
+                    )
+                } as *mut SettingsState;
+                // SAFETY: a non-null pointer refers to the live state of this modal call.
+                if let Some(state) = unsafe { raw.as_mut() } {
+                    state.result = Some(Settings {
+                        default_word_wrap: wrap,
+                        default_zoom: zoom,
+                    });
+                }
+                // SAFETY: `hwnd` is the running dialog; EndDialog only marks it to close.
+                let _ = unsafe { EndDialog(hwnd, 1) };
+                return 1;
+            }
+            if id == IDCANCEL.0 {
+                // SAFETY: as above.
+                let _ = unsafe { EndDialog(hwnd, 0) };
+                return 1;
+            }
+            0
+        }
+        _ => 0,
+    }
+}
+
+fn set_dialog_text(hwnd: HWND, id: u16, text: &str) {
+    let wide = to_wide_null(text);
+    // SAFETY: `hwnd` is the dialog being initialized; `wide` is a live null-terminated buffer.
+    let _ = unsafe { SetDlgItemTextW(hwnd, i32::from(id), PCWSTR(wide.as_ptr())) };
+}
+
+fn read_dialog_text(hwnd: HWND, id: u16) -> String {
+    let mut buffer = [0u16; SETTINGS_ZOOM_CAPACITY];
+    // SAFETY: `buffer` is live; GetDlgItemTextW writes at most its length including the terminator.
+    let copied = unsafe { GetDlgItemTextW(hwnd, i32::from(id), &mut buffer[..]) } as usize;
+    String::from_utf16_lossy(&buffer[..copied.min(buffer.len())])
+}
+
+fn set_dialog_checked(hwnd: HWND, id: u16, checked: bool) {
+    let state = if checked { BST_CHECKED } else { BST_UNCHECKED };
+    // SAFETY: `hwnd` is the dialog being initialized and `id` names one of its check boxes.
+    let _ = unsafe { CheckDlgButton(hwnd, i32::from(id), state) };
+}
+
+fn is_dialog_checked(hwnd: HWND, id: u16) -> bool {
+    // SAFETY: `hwnd` is the running dialog; IsDlgButtonChecked takes no pointers.
+    let checked = unsafe { IsDlgButtonChecked(hwnd, i32::from(id)) };
+    checked != 0
 }

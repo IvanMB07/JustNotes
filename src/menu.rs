@@ -46,11 +46,12 @@ pub enum Command {
     FindNext,
     FindPrevious,
     Replace,
+    Settings,
 }
 
 impl Command {
     /// All commands in stable order.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -77,6 +78,7 @@ impl Command {
         Self::FindNext,
         Self::FindPrevious,
         Self::Replace,
+        Self::Settings,
     ];
 
     /// Win32 menu/accelerator identifier for this command.
@@ -108,6 +110,7 @@ impl Command {
             Self::FindNext => 1024,
             Self::FindPrevious => 1025,
             Self::Replace => 1026,
+            Self::Settings => 1027,
         }
     }
 
@@ -137,6 +140,7 @@ const FILE_ITEMS: &[MenuItem] = &[
     MenuItem::Command(Command::Save, w!("&Save\tCtrl+S")),
     MenuItem::Command(Command::SaveAs, w!("Save &As...\tCtrl+Shift+S")),
     MenuItem::Command(Command::CloseTab, w!("&Close Tab\tCtrl+W")),
+    MenuItem::Command(Command::Settings, w!("&Settings...")),
     MenuItem::Separator,
     MenuItem::Command(Command::Exit, w!("E&xit")),
 ];

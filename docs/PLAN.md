@@ -108,6 +108,8 @@ Implement each item as a separate bounded change. Do not batch the entire phase 
 7. [ ] (B5, implemented and automated on Linux where possible; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md) Word wrap in View → Word Wrap, off by default and kept per document. The EDIT control is recreated on toggle because its wrap style is fixed at creation; undo history is not kept (documented limitation).
 8. [ ] Evaluate a compact status bar for line/column, encoding and EOL. Implement only if it adds clear value without crowding the editing surface.
 
+9. [ ] (Persistent settings, implemented and automated on Linux for the file rules; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md, ADR-0012) Default Word Wrap and zoom for new documents, saved in LocalAppData through File → Settings....
+
 Technical gate: before adding functionality the EDIT control may not support adequately, document the limitation and compare the smallest native Win32 alternatives. Do not introduce a UI framework or a heavy editor dependency without explicit product approval and a documented ADR.
 
 ### Phase 4 — Appearance, preferences and Windows integration

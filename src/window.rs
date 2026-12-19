@@ -44,6 +44,7 @@ use crate::find_bar_input::{self, BarButton, FieldKey};
 use crate::goto;
 use crate::menu::{self, Accelerators, Command};
 use crate::recent::{self, RecentFiles};
+use crate::settings::{self, Settings};
 use crate::tabs::TabsState;
 use crate::theme;
 use crate::win32::to_wide_null;
@@ -85,6 +86,10 @@ struct WindowState {
     recent: RecentFiles,
     /// Where the history is saved; `None` when LOCALAPPDATA is unavailable.
     recent_path: Option<std::path::PathBuf>,
+    /// Where the defaults for new documents are saved; `None` when LOCALAPPDATA is unavailable.
+    settings_path: Option<std::path::PathBuf>,
+    /// Defaults applied to documents created while the application runs.
+    settings: Settings,
     /// Zoom fonts shared by every document's EDIT control (Phase 3, B4).
     zoom_fonts: ZoomFonts,
     /// Partial wheel rotation carried to the next Ctrl+wheel message.
@@ -261,7 +266,12 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
     }
 
     let tab_hwnd = create_tab_control(hwnd, hinstance)?;
-    let edit_hwnd = create_edit_control(hwnd, hinstance, true)?;
+    let settings_path = settings::default_store_path();
+    let settings = settings_path
+        .as_deref()
+        .map(settings::load)
+        .unwrap_or_default();
+    let edit_hwnd = create_edit_control(hwnd, hinstance, settings.default_word_wrap)?;
     let new_tab_button_hwnd = create_new_tab_button(hwnd, hinstance)?;
     let find_bar = find_bar::create(hwnd, hinstance)?;
     let menu_bar = menu::create_menu_bar()?;
@@ -277,6 +287,9 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
     let doc_id = app
         .try_new_document()
         .ok_or_else(|| "document ID space is exhausted".to_string())?;
+    if let Some(document) = app.document_mut(doc_id) {
+        settings.apply_to_new_document(document);
+    }
     let mut tabs = TabsState::new();
     tabs.set_tab_hwnd(tab_hwnd)
         .map_err(|error| format!("failed to register tab control: {error}"))?;
@@ -293,6 +306,8 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
             suppress_change: false,
             recent,
             recent_path,
+            settings_path,
+            settings,
             zoom_fonts: ZoomFonts::new(),
             wheel_remainder: 0,
             find_bar,
@@ -1139,6 +1154,7 @@ fn destroy_unregistered_edit(edit: HWND) -> Result<(), String> {
 }
 
 fn add_document_tab(hwnd: HWND, hinstance: HINSTANCE, document: Document) -> bool {
+    let document = apply_new_document_defaults(hwnd, document);
     let previous_id = with_state(hwnd, |state| state.app.active_id()).flatten();
     let edit = match create_edit_control(hwnd, hinstance, document.word_wrap()) {
         Ok(edit) => edit,
@@ -2338,9 +2354,45 @@ fn handle_tab_selection(hwnd: HWND) {
     }
 }
 
+/// Copy the current defaults into a document that is about to get a tab.
+fn apply_new_document_defaults(hwnd: HWND, mut document: Document) -> Document {
+    let _ = with_state(hwnd, |state| {
+        state.settings.apply_to_new_document(&mut document)
+    });
+    document
+}
+
+/// Show the Settings dialog. OK applies the new defaults to documents created from now on and
+/// saves them; a failed save is reported, but the defaults still apply to this session.
+fn open_settings(hwnd: HWND) {
+    let Some(current) = with_state(hwnd, |state| state.settings) else {
+        return;
+    };
+    let Some(updated) = dialogs::prompt_settings(hwnd, &current) else {
+        return;
+    };
+    if updated == current {
+        return;
+    }
+    let Some(path) = with_state(hwnd, |state| {
+        state.settings = updated;
+        state.settings_path.clone()
+    })
+    .flatten() else {
+        return;
+    };
+    if let Err(error) = settings::save(&path, &updated) {
+        dialogs::show_error(
+            hwnd,
+            &format!("The new defaults apply to this session, but could not be saved: {error}"),
+        );
+    }
+}
+
 fn handle_command(hwnd: HWND, command: Command) {
     match command {
         Command::New => new_document(hwnd),
+        Command::Settings => open_settings(hwnd),
         Command::Open => open_document(hwnd),
         Command::Save => {
             let _ = save_active_document(hwnd, false);
