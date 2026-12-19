@@ -14,6 +14,7 @@ pub mod find_bar_input;
 pub mod goto;
 pub mod menu;
 pub mod recent;
+pub mod settings;
 pub mod stamp;
 pub mod tabs;
 pub mod theme;
