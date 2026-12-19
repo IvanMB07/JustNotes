@@ -426,32 +426,6 @@ unsafe extern "system" fn line_prompt_proc(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{eol_confirmation_from_result, save_choice_from_result};
-    use crate::app::SaveChoice;
-    use windows::Win32::UI::WindowsAndMessaging::{IDCANCEL, IDNO, IDYES, MESSAGEBOX_RESULT};
-
-    #[test]
-    fn eol_confirmation_requires_an_explicit_yes() {
-        assert!(eol_confirmation_from_result(IDYES));
-        assert!(!eol_confirmation_from_result(IDNO));
-        assert!(!eol_confirmation_from_result(IDCANCEL));
-        assert!(!eol_confirmation_from_result(MESSAGEBOX_RESULT(0)));
-    }
-
-    #[test]
-    fn save_choice_maps_yes_no_cancel_and_unknown_results() {
-        assert_eq!(save_choice_from_result(IDYES), SaveChoice::Save);
-        assert_eq!(save_choice_from_result(IDNO), SaveChoice::DontSave);
-        assert_eq!(save_choice_from_result(IDCANCEL), SaveChoice::Cancel);
-        assert_eq!(
-            save_choice_from_result(MESSAGEBOX_RESULT(0)),
-            SaveChoice::Cancel
-        );
-    }
-}
-
 const DLG_BS_AUTOCHECKBOX: u32 = 0x0003;
 const SETTINGS_TITLE: &str = "Settings";
 const SETTINGS_WRAP_ID: u16 = 100;
@@ -678,4 +652,30 @@ fn is_dialog_checked(hwnd: HWND, id: u16) -> bool {
     // SAFETY: `hwnd` is the running dialog; IsDlgButtonChecked takes no pointers.
     let checked = unsafe { IsDlgButtonChecked(hwnd, i32::from(id)) };
     checked != 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{eol_confirmation_from_result, save_choice_from_result};
+    use crate::app::SaveChoice;
+    use windows::Win32::UI::WindowsAndMessaging::{IDCANCEL, IDNO, IDYES, MESSAGEBOX_RESULT};
+
+    #[test]
+    fn eol_confirmation_requires_an_explicit_yes() {
+        assert!(eol_confirmation_from_result(IDYES));
+        assert!(!eol_confirmation_from_result(IDNO));
+        assert!(!eol_confirmation_from_result(IDCANCEL));
+        assert!(!eol_confirmation_from_result(MESSAGEBOX_RESULT(0)));
+    }
+
+    #[test]
+    fn save_choice_maps_yes_no_cancel_and_unknown_results() {
+        assert_eq!(save_choice_from_result(IDYES), SaveChoice::Save);
+        assert_eq!(save_choice_from_result(IDNO), SaveChoice::DontSave);
+        assert_eq!(save_choice_from_result(IDCANCEL), SaveChoice::Cancel);
+        assert_eq!(
+            save_choice_from_result(MESSAGEBOX_RESULT(0)),
+            SaveChoice::Cancel
+        );
+    }
 }
