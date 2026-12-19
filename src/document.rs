@@ -243,6 +243,16 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
+    fn new_document_is_utf8_without_bom_with_crlf_breaks() {
+        // ADR-0008: new documents are UTF-8 without BOM and use CRLF.
+        let doc = Document::new();
+        assert_eq!(doc.encoding(), Encoding::Utf8);
+        assert_eq!(doc.eol_format(), EolFormat::Crlf);
+        assert!(!doc.eol_is_mixed());
+        assert!(doc.content().is_empty());
+    }
+
+    #[test]
     fn new_document_is_empty_and_unmodified() {
         let doc = Document::new();
         assert!(doc.path().is_none());

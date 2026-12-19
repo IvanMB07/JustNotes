@@ -22,7 +22,7 @@ Constraints:
 | Native editing surface and fixed dark theme | Implemented | Multiline EDIT, charcoal background and soft-white text; DWM title bar is best-effort. |
 | Menus, accelerators, dialogs and file operations | Implemented | UTF-8 and optional UTF-8 BOM; atomic save path. Redo unavailable in classic EDIT. |
 | Multi-document tabs | Implemented in code | SysTabControl32, one EDIT per DocumentId, native + button, per-document save/close handling. Manual desktop acceptance remains pending. |
-| Text encoding and EOL compatibility | Partial | UTF-8 (+ optional BOM) supported. UTF-16 BOMs rejected explicitly; broader support and EOL preservation pending. |
+| Text encoding and EOL compatibility | Partial | UTF-8 (+ optional BOM) and UTF-16 LE/BE (BOM) supported (Phase 3 B1, ADR-0008; Windows validation pending). EOL preservation per ADR-0007. |
 | Daily-use editing features | Not implemented | Find/Replace, Go To Line, date/time, zoom, word wrap and status bar. |
 | Configurable appearance and preferences | Not implemented | Current dark palette is fixed. |
 | Performance evaluation | Not started | No comparative measurements accepted yet. |
@@ -98,7 +98,7 @@ Add tests incrementally, not speculatively for all future functionality. Use aut
 
 Implement each item as a separate bounded change. Do not batch the entire phase into one unreviewable patch.
 
-1. [ ] UTF-8/UTF-8 BOM and UTF-16 LE/BE detection, decoding and serialization. Define an explicit policy for invalid or ambiguous byte sequences; no silent lossy conversion.
+1. [ ] (B1, implemented and automated on Linux; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md) UTF-8/UTF-8 BOM and UTF-16 LE/BE detection, decoding and serialization. Policy in ADR-0008; no silent lossy conversion.
 2. [ ] EOL detection and preservation for CRLF, LF and CR. Define the EDIT control's normalized in-memory representation and test round-trips.
 3. [ ] Find and Replace using native dialogs/notifications where suitable; ensure operations target the correct document and selection.
 4. [ ] Go To Line.
@@ -161,7 +161,7 @@ Repeat measurements and publish methodology and raw observations. Treat single-d
 - Empty document and empty file.
 - Accented characters and emoji.
 - UTF-8 with and without BOM.
-- UTF-16 LE/BE fixtures (currently expected to show explicit unsupported-encoding errors until Phase 3).
+- UTF-16 LE/BE fixtures: now decoded and saved (Phase 3 B1). Former expectations of explicit unsupported-encoding errors are obsolete.
 - LF, CRLF and CR fixtures.
 - Representative large text file.
 - Read-only path, missing path and permission-denied save.

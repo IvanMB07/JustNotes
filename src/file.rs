@@ -10,8 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use windows::core::PCWSTR;
 
 use crate::document::Encoding;
-
-const UTF8_BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
+use crate::encoding::{self, DecodeError};
 
 /// Content and encoding detected while loading a text file.
 #[derive(Debug, PartialEq, Eq)]
@@ -43,12 +42,9 @@ pub enum FileError {
         path: PathBuf,
         source: std::io::Error,
     },
-    InvalidUtf8 {
+    Decode {
         path: PathBuf,
-    },
-    UnsupportedEncoding {
-        path: PathBuf,
-        encoding: &'static str,
+        reason: DecodeError,
     },
 }
 
@@ -59,61 +55,70 @@ impl fmt::Display for FileError {
                 write!(f, "Could not read \"{}\": {source}", path.display())
             }
             Self::Write { path, source } => {
-                write!(f, "Could not write temporary file for \"{}\": {source}", path.display())
+                write!(
+                    f,
+                    "Could not write temporary file for \"{}\": {source}",
+                    path.display()
+                )
             }
             Self::Sync { path, source } => {
-                write!(f, "Could not sync temporary file for \"{}\": {source}", path.display())
+                write!(
+                    f,
+                    "Could not sync temporary file for \"{}\": {source}",
+                    path.display()
+                )
             }
             Self::Replace { path, source } => {
                 write!(f, "Could not replace \"{}\": {source}", path.display())
             }
             Self::Cleanup { path, source } => {
-                write!(f, "Could not clean up temporary file for \"{}\": {source}", path.display())
+                write!(
+                    f,
+                    "Could not clean up temporary file for \"{}\": {source}",
+                    path.display()
+                )
             }
-            Self::InvalidUtf8 { path } => write!(
-                f,
-                "\"{}\" is not valid UTF-8 text and was not opened. Other encodings are not supported yet.",
-                path.display()
-            ),
-            Self::UnsupportedEncoding { path, encoding } => write!(
-                f,
-                "\"{}\" is encoded as {encoding}, which JustNotes does not support yet. Save it as UTF-8 and try again.",
-                path.display()
-            ),
+            Self::Decode { path, reason } => {
+                let name = path.display();
+                match reason {
+                    DecodeError::InvalidUtf8 => write!(
+                        f,
+                        "\"{name}\" is not valid UTF-8 text and was not opened."
+                    ),
+                    DecodeError::ContainsNul => write!(
+                        f,
+                        "\"{name}\" contains NUL characters and was not opened. UTF-16 files without a byte-order mark are not supported."
+                    ),
+                    DecodeError::TruncatedUtf16 => write!(
+                        f,
+                        "\"{name}\" is UTF-16 with an incomplete last character and was not opened."
+                    ),
+                    DecodeError::UnpairedSurrogate => write!(
+                        f,
+                        "\"{name}\" is UTF-16 with an invalid surrogate pair and was not opened."
+                    ),
+                }
+            }
         }
     }
 }
 
-/// Read a UTF-8 text file, accepting an optional UTF-8 BOM.
+/// Read a text file, detecting its encoding from the byte-order mark (ADR-0008).
 pub fn read_text_file(path: &Path) -> Result<LoadedText, FileError> {
     let bytes = fs::read(path).map_err(|source| FileError::Read {
         path: path.to_path_buf(),
         source,
     })?;
 
-    let (data, encoding) = if bytes.starts_with(&UTF8_BOM) {
-        (&bytes[UTF8_BOM.len()..], Encoding::Utf8Bom)
-    } else if bytes.starts_with(&[0xFF, 0xFE]) {
-        return Err(FileError::UnsupportedEncoding {
-            path: path.to_path_buf(),
-            encoding: "UTF-16 LE",
-        });
-    } else if bytes.starts_with(&[0xFE, 0xFF]) {
-        return Err(FileError::UnsupportedEncoding {
-            path: path.to_path_buf(),
-            encoding: "UTF-16 BE",
-        });
-    } else {
-        (bytes.as_slice(), Encoding::Utf8)
-    };
+    let decoded = encoding::decode(&bytes).map_err(|reason| FileError::Decode {
+        path: path.to_path_buf(),
+        reason,
+    })?;
 
-    let content = std::str::from_utf8(data)
-        .map_err(|_| FileError::InvalidUtf8 {
-            path: path.to_path_buf(),
-        })?
-        .to_owned();
-
-    Ok(LoadedText { content, encoding })
+    Ok(LoadedText {
+        content: decoded.content,
+        encoding: decoded.encoding,
+    })
 }
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -240,25 +245,9 @@ fn write_atomic_impl<W: AtomicWriter>(
     Ok(())
 }
 
-/// Write text using the supported UTF-8 encoding with safe replacement.
+/// Write text in the given encoding with safe replacement (ADR-0008).
 pub fn write_text_file(path: &Path, content: &str, encoding: Encoding) -> Result<(), FileError> {
-    match encoding {
-        Encoding::Utf8 => write_atomic(path, content.as_bytes()),
-        Encoding::Utf8Bom => {
-            let mut bytes = Vec::with_capacity(UTF8_BOM.len() + content.len());
-            bytes.extend_from_slice(&UTF8_BOM);
-            bytes.extend_from_slice(content.as_bytes());
-            write_atomic(path, &bytes)
-        }
-        Encoding::Utf16Le => Err(FileError::UnsupportedEncoding {
-            path: path.to_path_buf(),
-            encoding: "UTF-16 LE",
-        }),
-        Encoding::Utf16Be => Err(FileError::UnsupportedEncoding {
-            path: path.to_path_buf(),
-            encoding: "UTF-16 BE",
-        }),
-    }
+    write_atomic(path, &encoding::encode(content, encoding))
 }
 
 fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), FileError> {

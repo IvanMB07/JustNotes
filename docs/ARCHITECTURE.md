@@ -74,11 +74,11 @@ The ordered document collection is the logical tab order. Native tab indices are
 ### File and dialog layers — `src/file.rs`, `src/dialogs.rs`
 
 - File I/O is independent of window handles.
-- Current supported on-disk encoding is strict UTF-8, optionally with UTF-8 BOM.
-- UTF-16 LE/BE BOMs and invalid UTF-8 are reported explicitly; lossy decoding is not used.
+- Supported on-disk encodings: UTF-8, UTF-8 with BOM, UTF-16 LE and UTF-16 BE (BOM-detected). Policy: ADR-0008.
+- Rejected input is reported explicitly (invalid UTF-8, NUL text, truncated or unpaired UTF-16); lossy decoding is not used.
 - Writes use a temporary file in the destination directory and replace the target after writing/syncing, so failures before replacement do not partially overwrite the existing target.
 - Native common dialogs handle Open and Save As; message boxes handle errors, About and unsaved-change choices.
-- Encoding/EOL conversion beyond the current UTF-8 behavior remains Phase 3 work.
+- UTF-16 is implemented in Phase 3 B1 (`src/encoding.rs`). Saving keeps the document's encoding. Encoding selection for Save As is not in Phase 3.
 
 ### Menu and commands — `src/menu.rs`
 
@@ -106,7 +106,8 @@ The ordered document collection is the logical tab order. Native tab indices are
 | `src/document.rs` | Win32-free document model |
 | `src/app.rs` | Ordered multi-document state |
 | `src/tabs.rs` | UI-layer document/EDIT associations |
-| `src/file.rs` | File decoding, encoding and safe save operations |
+| `src/encoding.rs` | Pure encoding rules: BOM detection, decode and encode (ADR-0008) |
+| `src/file.rs` | File read/write through `encoding`, and safe atomic save operations |
 | `src/dialogs.rs` | Native common dialogs and message boxes |
 | `src/menu.rs` | Menus, commands and accelerators |
 | `src/theme.rs` | Palette, brush lifetime and DWM title-bar request |
@@ -156,20 +157,16 @@ These invariants should be preserved by all future features and covered by autom
 
 The EDIT control uses a Windows-native text representation. File bytes must not be treated as identical to the control's internal representation.
 
-Current behavior:
-- Read UTF-8 strictly.
-- Detect and remove an optional UTF-8 BOM from in-memory text while retaining encoding metadata.
-- Write UTF-8 and restore the BOM when the source document had one.
-- Reject UTF-16 LE/BE BOMs and malformed UTF-8 with explicit errors.
+Current behavior (Phase 3 B1, ADR-0008):
+- `encoding::decode` detects UTF-8, UTF-8 with BOM, UTF-16 LE and UTF-16 BE from the BOM. Without a BOM, bytes must be strict UTF-8.
+- The BOM is removed from in-memory text and kept as encoding metadata. `encoding::encode` restores it when saving.
+- Rejected with explicit errors: invalid UTF-8, U+0000 in any encoding (including UTF-16 without BOM), truncated UTF-16 and unpaired surrogates.
+- New documents are UTF-8 without BOM with CRLF breaks.
+- Non-BMP characters (for example emoji) are one scalar value in `content` and a surrogate pair in UTF-16 files and in EDIT.
 - The EDIT control needs CRLF breaks. Documents are loaded into it as CRLF (`Document::text_for_edit`); the stored content keeps its original breaks.
 - Detect the dominant line-break style (CRLF, LF or CR) on load. An unmodified document is saved with its stored content unchanged; a modified one is converted to the dominant style. Mixed line breaks are normalized only after the user confirms the save (ADR-0007); cancelling keeps the document open and unchanged.
 
-Phase 3 must define:
-- UTF-16 LE/BE decoding and serialization.
-- A policy for invalid byte sequences and ambiguous encodings; do not silently replace data.
-- Normalized in-memory line endings suitable for EDIT.
-- Preservation of the original CRLF/LF/CR convention on save.
-- Tests for round-trip correctness, including empty files, BOMs, supplementary Unicode characters and mixed/newline edge cases.
+Phase 3 B1 implements the policy above. Known limitation: UTF-16 without BOM is read as UTF-8 when it has no NUL bytes and valid UTF-8 content; no heuristic detection is added.
 
 ## UI evolution constraints
 
