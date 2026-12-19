@@ -15,15 +15,14 @@ use windows::Win32::UI::Controls::Dialogs::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DialogBoxIndirectParamW, EndDialog, GetDlgItemTextW, GetWindowLongPtrW, MessageBoxW,
-    SetDlgItemTextW, SetWindowLongPtrW, DLGTEMPLATE, DWL_USER, IDCANCEL, IDNO, IDOK, IDYES,
-    MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_YESNO,
-    MB_YESNOCANCEL, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, WINDOW_LONG_PTR_INDEX, WM_COMMAND,
-    WM_INITDIALOG,
+    SetDlgItemTextW, SetWindowLongPtrW, DLGTEMPLATE, IDCANCEL, IDNO, IDOK, IDYES, MB_DEFBUTTON2,
+    MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_YESNO, MB_YESNOCANCEL,
+    MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, WINDOW_LONG_PTR_INDEX, WM_COMMAND, WM_INITDIALOG,
 };
 
 use crate::app::SaveChoice;
 use crate::dialog_template::{
-    build_dialog_template, DialogItem, DialogSpec, ItemClass, DS_SETFONT,
+    build_dialog_template, dialog_user_data_offset, DialogItem, DialogSpec, ItemClass, DS_SETFONT,
 };
 use crate::win32::to_wide_null;
 
@@ -364,7 +363,11 @@ unsafe extern "system" fn line_prompt_proc(
             // this modal call. Storing it in the dialog's user data lets later messages find it.
             // A failure leaves the slot unset, and the OK path then reports no result.
             let _ = unsafe {
-                SetWindowLongPtrW(hwnd, WINDOW_LONG_PTR_INDEX(DWL_USER as i32), lparam.0)
+                SetWindowLongPtrW(
+                    hwnd,
+                    WINDOW_LONG_PTR_INDEX(dialog_user_data_offset() as i32),
+                    lparam.0,
+                )
             };
             // SAFETY: same state pointer as above; `initial` is null-terminated and owned by it.
             if let Some(state) = unsafe { (lparam.0 as *const LinePromptState).as_ref() } {
@@ -385,8 +388,12 @@ unsafe extern "system" fn line_prompt_proc(
             let id = (wparam.0 & 0xFFFF) as i32;
             if id == IDOK.0 {
                 // SAFETY: the user data holds the state pointer stored in WM_INITDIALOG, or 0.
-                let raw = unsafe { GetWindowLongPtrW(hwnd, WINDOW_LONG_PTR_INDEX(DWL_USER as i32)) }
-                    as *mut LinePromptState;
+                let raw = unsafe {
+                    GetWindowLongPtrW(
+                        hwnd,
+                        WINDOW_LONG_PTR_INDEX(dialog_user_data_offset() as i32),
+                    )
+                } as *mut LinePromptState;
                 // SAFETY: a non-null pointer refers to the live state for this modal call, and
                 // nothing else accesses it while the dialog procedure runs on this thread.
                 if let Some(state) = unsafe { raw.as_mut() } {

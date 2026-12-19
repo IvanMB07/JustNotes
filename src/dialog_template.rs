@@ -108,6 +108,14 @@ fn align_dword(words: &mut Vec<u16>) {
     }
 }
 
+/// Offset of the application data slot of a dialog, for `GetWindowLongPtrW`/`SetWindowLongPtrW`
+/// (`DWLP_USER`). Dialogs keep the result slot and the dialog procedure slot before it, each one
+/// pointer-sized. Using the 32-bit `DWL_USER` value (8) on 64-bit Windows overwrites the dialog
+/// procedure.
+pub fn dialog_user_data_offset() -> usize {
+    2 * std::mem::size_of::<usize>()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -343,6 +351,19 @@ mod tests {
         // style(2) exstyle(2) cdit(1) geometry(4) menu(1) class(1) empty title(1)
         assert_eq!(words.len(), 12);
         assert_eq!(words[4], 0);
+    }
+
+    #[test]
+    fn dialog_user_data_slot_follows_the_result_and_procedure_slots() {
+        // DWLP_MSGRESULT is 0, DWLP_DLGPROC is one pointer later, DWLP_USER one more.
+        assert_eq!(dialog_user_data_offset(), 2 * std::mem::size_of::<usize>());
+    }
+
+    #[test]
+    fn dialog_user_data_slot_is_not_the_dialog_procedure_slot() {
+        // The dialog procedure slot is one pointer after the result slot.
+        assert_ne!(dialog_user_data_offset(), std::mem::size_of::<usize>());
+        assert!(dialog_user_data_offset() > std::mem::size_of::<usize>());
     }
 
     #[test]
