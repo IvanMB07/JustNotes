@@ -7,11 +7,13 @@ use std::path::PathBuf;
 
 use windows::core::{w, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
+use windows::Win32::Graphics::Gdi::{DEFAULT_CHARSET, LOGFONTW};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::Dialogs::{
-    CommDlgExtendedError, GetOpenFileNameW, GetSaveFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST,
-    OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
-    OPEN_FILENAME_FLAGS,
+    ChooseFontW, CommDlgExtendedError, GetOpenFileNameW, GetSaveFileNameW, CHOOSEFONTW,
+    CHOOSEFONT_FLAGS, CF_FORCEFONTEXIST, CF_INITTOLOGFONTSTRUCT, CF_LIMITSIZE, CF_SCREENFONTS,
+    OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT,
+    OFN_PATHMUSTEXIST, OPENFILENAMEW, OPEN_FILENAME_FLAGS,
 };
 use windows::Win32::UI::Controls::{
     CheckDlgButton, IsDlgButtonChecked, BST_CHECKED, BST_UNCHECKED,
@@ -24,6 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::app::SaveChoice;
+use crate::font::EditorFont;
 use crate::dialog_template::{
     build_dialog_template, dialog_user_data_offset, DialogItem, DialogSpec, ItemClass, DS_SETFONT,
 };
@@ -37,6 +40,57 @@ const ABOUT_TITLE: PCWSTR = w!("About JustNotes");
 const FILE_FILTER: PCWSTR = w!("Text documents (*.txt)\0*.txt\0All files (*.*)\0*.*\0");
 const DEFAULT_EXTENSION: PCWSTR = w!("txt");
 const DIALOG_FILE_BUFFER_LEN: usize = 32768;
+
+/// Display the native Windows font picker. Only the family and integer point size are retained;
+/// style and effects are deliberately fixed to normal text.
+pub fn choose_editor_font(owner: HWND, current: Option<EditorFont>) -> Option<EditorFont> {
+    let mut logfont = LOGFONTW {
+        lfWeight: 400,
+        lfCharSet: DEFAULT_CHARSET,
+        ..LOGFONTW::default()
+    };
+    let initial = current.unwrap_or_else(|| EditorFont::new("Arial", 10).expect("valid fallback"));
+    for (slot, unit) in logfont.lfFaceName.iter_mut().zip(initial.family().encode_utf16()) {
+        *slot = unit;
+    }
+    logfont.lfHeight = initial.font_height(96);
+    let mut dialog = CHOOSEFONTW {
+        lStructSize: size_of::<CHOOSEFONTW>() as u32,
+        hwndOwner: owner,
+        lpLogFont: &mut logfont,
+        iPointSize: i32::from(initial.size_pt()) * 10,
+        Flags: CHOOSEFONT_FLAGS(
+            CF_SCREENFONTS.0
+                | CF_INITTOLOGFONTSTRUCT.0
+                | CF_FORCEFONTEXIST.0
+                | CF_LIMITSIZE.0,
+        ),
+        nSizeMin: 6,
+        nSizeMax: 72,
+        ..Default::default()
+    };
+
+    // SAFETY: dialog and logfont remain alive for the synchronous common-dialog call. The
+    // structure points only to the live LOGFONTW buffer and the owner is the active main window.
+    if !unsafe { ChooseFontW(&mut dialog) }.as_bool() {
+        return None;
+    }
+
+    let family_end = logfont
+        .lfFaceName
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(logfont.lfFaceName.len());
+    let family = String::from_utf16_lossy(&logfont.lfFaceName[..family_end]);
+    let size_pt = ((dialog.iPointSize + 5) / 10).clamp(6, 72) as u8;
+    match EditorFont::new(&family, size_pt) {
+        Ok(font) => Some(font),
+        Err(error) => {
+            show_error(owner, &format!("The selected font is not supported: {error}"));
+            None
+        }
+    }
+}
 
 /// Show a blocking error message.
 pub fn show_error(owner: HWND, message: &str) {
