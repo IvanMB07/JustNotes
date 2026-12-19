@@ -7,8 +7,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::document::{Document, Encoding};
-use crate::font::EditorFont;
 use crate::file::{write_text_file, FileError};
+use crate::font::EditorFont;
 use crate::zoom::{ZoomLevel, MAX_ZOOM, MIN_ZOOM};
 
 const SETTINGS_FILE: &str = "settings.txt";
@@ -79,7 +79,8 @@ impl Settings {
         format!(
             "{WORD_WRAP_KEY}={wrap}\n{ZOOM_KEY}={}\n{FONT_FAMILY_KEY}={}\n{FONT_SIZE_KEY}={}\n",
             self.default_zoom.percent(),
-            self.default_font.map_or_else(String::new, |font| font.family()),
+            self.default_font
+                .map_or_else(String::new, |font| font.family()),
             self.default_font.map_or(10, |font| font.size_pt())
         )
     }
