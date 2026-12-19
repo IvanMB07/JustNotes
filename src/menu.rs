@@ -47,11 +47,13 @@ pub enum Command {
     FindPrevious,
     Replace,
     Settings,
+    ChangeFont,
+    ResetFont,
 }
 
 impl Command {
     /// All commands in stable order.
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 29] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -79,6 +81,8 @@ impl Command {
         Self::FindPrevious,
         Self::Replace,
         Self::Settings,
+        Self::ChangeFont,
+        Self::ResetFont,
     ];
 
     /// Win32 menu/accelerator identifier for this command.
@@ -111,6 +115,8 @@ impl Command {
             Self::FindPrevious => 1025,
             Self::Replace => 1026,
             Self::Settings => 1027,
+            Self::ChangeFont => 1028,
+            Self::ResetFont => 1029,
         }
     }
 
@@ -180,6 +186,9 @@ const VIEW_ITEMS: &[MenuItem] = &[
     MenuItem::Zoom,
     MenuItem::Separator,
     MenuItem::Command(Command::ToggleWordWrap, w!("&Word Wrap")),
+    MenuItem::Separator,
+    MenuItem::Command(Command::ChangeFont, w!("&Font...")),
+    MenuItem::Command(Command::ResetFont, w!("Restore &Default Font")),
 ];
 
 const HELP_ITEMS: &[MenuItem] = &[MenuItem::Command(Command::About, w!("&About JustNotes"))];
