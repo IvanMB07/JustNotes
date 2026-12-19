@@ -249,6 +249,33 @@ mod tests {
     }
 
     #[test]
+    fn custom_default_font_round_trips_and_is_inherited_only_by_new_documents() {
+        let font = EditorFont::new("Consolas", 14).unwrap();
+        let mut configured = Settings::default();
+        configured.default_font = Some(font);
+
+        let parsed = Settings::from_text(&configured.to_text());
+        assert_eq!(parsed.default_font, Some(font));
+
+        let mut first = Document::new();
+        parsed.apply_to_new_document(&mut first);
+        assert_eq!(first.font(), Some(font));
+
+        let mut second = Document::new();
+        Settings::default().apply_to_new_document(&mut second);
+        assert_eq!(second.font(), None);
+        assert_eq!(first.font(), Some(font));
+    }
+
+    #[test]
+    fn old_settings_without_font_keys_keep_the_native_font_default() {
+        let parsed = Settings::from_text("word_wrap=on\nzoom=125");
+        assert_eq!(parsed.default_font, None);
+        assert!(parsed.default_word_wrap);
+        assert_eq!(parsed.default_zoom.percent(), 125);
+    }
+
+    #[test]
     fn parse_zoom_accepts_plain_and_percent_values_and_rejects_others() {
         assert_eq!(parse_zoom("150").map(ZoomLevel::percent), Some(150));
         assert_eq!(parse_zoom(" 150% ").map(ZoomLevel::percent), Some(150));
