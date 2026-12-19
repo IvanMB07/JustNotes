@@ -71,7 +71,9 @@ fn decode_utf16(data: &[u8], to_unit: fn([u8; 2]) -> u16) -> Result<String, Deco
         return Err(DecodeError::TruncatedUtf16);
     }
     let units: Vec<u16> = data
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| to_unit([pair[0], pair[1]]))
         .collect();
     if units.contains(&0) {
