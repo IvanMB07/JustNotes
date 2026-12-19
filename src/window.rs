@@ -1575,15 +1575,17 @@ fn change_zoom(hwnd: HWND, step: fn(ZoomLevel) -> ZoomLevel) {
 /// Give the EDIT control of `doc_id` the font for its zoom level, and show that level in the
 /// View → Zoom caption. Used when a document becomes active and after its zoom changes.
 fn apply_document_zoom(hwnd: HWND, doc_id: crate::document::DocumentId) {
-    let Some((edit, percent)) = with_state(hwnd, |state| {
+    let Some((edit, percent, profile)) = with_state(hwnd, |state| {
         let edit = state.tabs.get_edit_hwnd(doc_id)?;
-        let percent = state.app.document(doc_id)?.zoom().percent();
-        Some((edit, percent))
+        let document = state.app.document(doc_id)?;
+        let percent = document.zoom().percent();
+        let profile = document.font();
+        Some((edit, percent, profile))
     })
     .flatten() else {
         return;
     };
-    let font = match with_state(hwnd, |state| state.zoom_fonts.font_for(percent)) {
+    let font = match with_state(hwnd, |state| state.zoom_fonts.font_for(percent, profile)) {
         Some(Ok(font)) => font,
         Some(Err(error)) => {
             dialogs::show_error(hwnd, &error);
