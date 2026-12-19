@@ -185,7 +185,7 @@ cargo build --release
 
 ## B4 — Editor zoom (View → Zoom)
 
-Policy: the zoom is a percentage from 50% to 300%, moved in steps of 10 points from the default 100%. The level is stored on each `Document` (view state, not content, not saved). Each EDIT control has its own font: the system font with only its height scaled, cached per zoom level in `ZoomFonts` and freed when the window closes. Changing the zoom never changes the text, the undo history or the modified state. The zoom is kept for the session only.
+Policy: the zoom is a percentage from 50% to 300%, moved in steps of 10 points from the default 100%. The level is stored on each `Document` (view state, not content, not saved). Each EDIT control has its own font: the default UI font (`DEFAULT_GUI_FONT`, a scalable vector font) with only its height scaled, cached per zoom level in `ZoomFonts` and freed when the window closes. The stock `SYSTEM_FONT` is not used because it can be a raster font that GDI does not scale by height. Changing the zoom never changes the text, the undo history or the modified state. The zoom is kept for the session only.
 
 ### Automated (Linux harness, observed)
 
@@ -225,7 +225,7 @@ Policy: the zoom is a percentage from 50% to 300%, moved in steps of 10 points f
 
 - The zoom is not remembered between sessions. New documents always start at 100%.
 - Ctrl plus the numeric keypad plus and minus are not bound. Only the main keyboard shortcuts in the specification are.
-- The text is shown with the system font scaled by height. Other font attributes are not changed, but the exact glyph shapes depend on the system font.
+- Zooming uses the default UI font for the EDIT control. If the control previously showed a different typeface, that typeface changes on the first zoom or activation.
 - The Win32 code (`zoom_fonts.rs` and the menu and window changes) was written without a Windows compiler in this environment. The first Windows build is the first compile of this code.
 - The Ctrl+plus shortcut uses the OEM plus key. Keyboard layouts that place plus elsewhere must be checked manually (M01).
 
