@@ -286,3 +286,94 @@ cargo test --all-targets
 cargo check
 cargo build --release
 ```
+
+
+## B6 — Find and replace (Edit → Find / Replace)
+
+Commands: Edit → Find... (Ctrl+F), Find Next (F3), Find Previous (Shift+F3), Replace... (Ctrl+H). The find bar (ADR-0011) appears above the editor with the search field, previous and next buttons, Match case, Wrap around and a close button; Replace opens the replace row too. The last search text and options are kept for the run of the application, across tabs. Searches work on the active document and never change its text or its modified state.
+
+### Automated (Linux harness, observed)
+
+- `find.rs` has 17 tests: forward and backward search from the selection, wrap around on and off, case-sensitive and case-insensitive matching, exact-selection check, consecutive matches, empty and special-character queries, and Replace All with empty replacement and with a span that keeps text outside the matches.
+- `find_bar_input.rs` has 6 tests: key meanings, Esc and Ctrl+F/H, plain text keys left to the field, swallowed Enter/Esc characters, button ids, and id uniqueness.
+- Harness result: 195 passed, 23 failed. The 23 failures are the pre-existing Windows-path baseline and are unrelated to this block.
+- `cargo clippy` on the harness: 0 warnings. `rustfmt --check` on the changed files: clean.
+- The Win32 code (`find_bar.rs`, `window.rs`, `dialogs.rs`, `menu.rs`) was not compiled against the Windows target in this environment; only the Linux target is installed here. Only rustfmt and the signature checks ran on it. A Windows build is the first real check.
+
+### Windows (manual, not yet run)
+
+- P3-F-M01: Ctrl+F shows the find bar with the last search selected in the field; typing replaces it, and Enter selects the next match.
+- P3-F-M02: F3 selects the next match without opening the dialog; Shift+F3 selects the previous one.
+- P3-F-M03: With Wrap around off, the last match shows `Not found` in the bar instead of wrapping.
+- P3-F-M04: Match case on finds only exact case; off finds any case.
+- P3-F-M05: Ctrl+H opens the replace row. The Replace button with a match selected replaces it and selects the next match.
+- P3-F-M06: Replace with no match selected only selects the next match and does not change text.
+- P3-F-M07: Replace All replaces every match in one step; a single Ctrl+Z restores the original text.
+- P3-F-M08: Searching, selecting matches and cancelling the dialog do not mark the document modified (title has no `*`).
+- P3-F-M09: With several tabs, a search after switching tabs works on the newly active document only.
+- P3-F-M10: Searching with Word Wrap on and zoom at 200% selects and scrolls to the match correctly.
+- P3-F-M11: An empty search field does nothing on F3; the bar opens with the field focused instead.
+- P3-F-M12: Esc in a bar field closes the bar and returns focus to the document; the editor text is not changed.
+- P3-F-M13: While focus is in a bar field, Ctrl+C, Ctrl+V and Ctrl+A act on the field, not on the document.
+- P3-F-M14: The bar keeps the match highlighted (ES_NOHIDESEL) while focus is in the bar.
+- P3-F-M15: The bar's buttons use the standard Windows look; the fields follow the dark theme. Record a screenshot and compare with the Notepad style in ADR-0011.
+
+### Known limitations (B6)
+
+- The EDIT control keeps only one undo step, so Replace All is undone as a whole, but any later edit replaces that undo step.
+- Tab does not move between the bar's fields and buttons; use the mouse or Enter.
+- The bar does not reflow below a narrow window width; controls are clipped.
+- Search text and options are kept in memory only and are not saved between sessions.
+
+### Commands to run on Windows
+
+```powershell
+git fetch origin
+git switch feature/find-replace
+git pull --ff-only
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test --all-targets
+cargo check
+cargo build --release
+cargo run
+```
+
+## Persistent settings (Settings... in the File menu, ADR-0012)
+
+Two defaults are saved in `%LOCALAPPDATA%\JustNotes\settings.txt`: Word Wrap and zoom for new documents. Documents that are already open are not changed, and each document keeps its own Word Wrap and zoom after it is created.
+
+### Automated (Linux harness, observed)
+
+- `settings.rs` has 17 tests: defaults, valid and invalid Word Wrap and zoom values, zoom limits, unknown and garbage lines, byte order mark, round trip, zoom input rule, missing file, corrupt bytes, save and load between runs, folder creation, save failure, defaults applied to new documents only, and the storage path.
+- Harness result: 212 passed, 23 failed. The 23 failures are the pre-existing Windows-path baseline.
+- The Win32 code (`dialogs.rs`, `window.rs`, `menu.rs`) was not compiled against the Windows target here. Only rustfmt and the signature checks ran on it.
+
+### Windows (manual, not yet run)
+
+- P3-S-M01: With no settings file, File → Settings shows Word wrap off and zoom 100.
+- P3-S-M02: Set Word wrap on and zoom 150, press OK. A new tab (Ctrl+N) starts with word wrap on and zoom 150; tabs that were already open do not change.
+- P3-S-M03: `%LOCALAPPDATA%\JustNotes\settings.txt` contains `word_wrap=on` and `zoom=150`.
+- P3-S-M04: Close and reopen JustNotes. The first tab and a new tab use the saved defaults.
+- P3-S-M05: Press Cancel after changing values. The dialog closes, the current defaults stay the same, and the file keeps its previous content.
+- P3-S-M06: Enter zoom 49, 301 or `abc` and press OK. A message appears, the dialog stays open, and nothing is saved until a valid value is entered.
+- P3-S-M07: Replace the file with random bytes and start the application. It starts with word wrap off and zoom 100.
+- P3-S-M08: Make the folder read-only and press OK with a change. The dialog reports that the defaults could not be saved, but new tabs use the new values for this session.
+- P3-S-M09: Word wrap and zoom changed in one tab do not affect another tab.
+
+### Known limitations (settings)
+
+- Only Word Wrap and zoom are saved. Fonts, themes and window geometry are later tasks.
+- Opened files also take the defaults when they get a tab, because they are new tabs in the session.
+
+### Commands to run on Windows
+
+```powershell
+git pull --ff-only
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test --all-targets
+cargo check
+cargo build --release
+cargo run
+```

@@ -100,13 +100,15 @@ Implement each item as a separate bounded change. Do not batch the entire phase 
 
 1. [ ] (B1, implemented and automated on Linux; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md) UTF-8/UTF-8 BOM and UTF-16 LE/BE detection, decoding and serialization. Policy in ADR-0008; no silent lossy conversion.
 2. [ ] EOL detection and preservation for CRLF, LF and CR. Define the EDIT control's normalized in-memory representation and test round-trips.
-3. [ ] Find and Replace using native dialogs/notifications where suitable; ensure operations target the correct document and selection.
+3. [ ] (B6, implemented and automated on Linux for the search rules; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md) Find and Replace: Edit → Find (Ctrl+F), Find Next (F3), Find Previous (Shift+F3) and Replace (Ctrl+H) with an inline find bar (ADR-0011). Operations target the active document, and Replace All is one undoable EDIT change. Search rules are pure (`find.rs`).
 4. [ ] (B2, implemented and automated on Linux where possible; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md) Go To Line: Edit menu item and Ctrl+G, native modal prompt, caret at the start of the requested line. Decision in ADR-0009.
 4b. [ ] (Open Recent, implemented as a separate block; pending Windows validation) File → Open Recent with the last 10 files, persisted in LocalAppData. Decision in ADR-0010.
 5. [ ] (B3, implemented and automated on Linux where possible; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md) F5 inserts the Windows regional short date and time at the caret. Select All already exists and is retained.
 6. [ ] (B4, implemented and validated on Windows; see docs/PHASE-3-ACCEPTANCE.md) View → Zoom with Zoom In, Zoom Out and Restore Default Zoom, 50% to 300% in 10-point steps, kept per document through the EDIT control's font.
 7. [ ] (B5, implemented and automated on Linux where possible; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md) Word wrap in View → Word Wrap, off by default and kept per document. The EDIT control is recreated on toggle because its wrap style is fixed at creation; undo history is not kept (documented limitation).
 8. [ ] Evaluate a compact status bar for line/column, encoding and EOL. Implement only if it adds clear value without crowding the editing surface.
+
+9. [ ] (Persistent settings, implemented and automated on Linux for the file rules; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md, ADR-0012) Default Word Wrap and zoom for new documents, saved in LocalAppData through File → Settings....
 
 Technical gate: before adding functionality the EDIT control may not support adequately, document the limitation and compare the smallest native Win32 alternatives. Do not introduce a UI framework or a heavy editor dependency without explicit product approval and a documented ADR.
 

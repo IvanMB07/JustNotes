@@ -3,6 +3,7 @@
 use std::num::NonZeroU64;
 use std::path::PathBuf;
 
+use crate::font::EditorFont;
 use crate::zoom::ZoomLevel;
 
 /// Stable, opaque identifier for a document registered in `AppState`.
@@ -57,6 +58,8 @@ pub struct Document {
     zoom: ZoomLevel,
     /// Whether long lines wrap at the window width in this document's editor view.
     word_wrap: bool,
+    /// Optional per-document font profile; None preserves the native EDIT font.
+    font: Option<EditorFont>,
 }
 
 /// What a save must do with the document's line endings.
@@ -83,6 +86,7 @@ impl Document {
             eol_mixed: false,
             zoom: ZoomLevel::DEFAULT,
             word_wrap: true,
+            font: None,
         }
     }
 
@@ -98,6 +102,7 @@ impl Document {
             eol_mixed: false,
             zoom: ZoomLevel::DEFAULT,
             word_wrap: true,
+            font: None,
         }
     }
 
@@ -114,6 +119,7 @@ impl Document {
             eol_mixed: profile.is_some_and(|p| p.mixed),
             zoom: ZoomLevel::DEFAULT,
             word_wrap: true,
+            font: None,
         }
     }
 
@@ -251,6 +257,16 @@ impl Document {
         self.zoom = zoom;
     }
 
+    /// The optional font profile for this document's editor view.
+    pub fn font(&self) -> Option<EditorFont> {
+        self.font
+    }
+
+    /// Change the document font without changing its text or modified state.
+    pub fn set_font(&mut self, font: Option<EditorFont>) {
+        self.font = font;
+    }
+
     /// Get a display title for the document
     pub fn title(&self) -> String {
         match &self.path {
@@ -331,6 +347,20 @@ mod tests {
         first.set_zoom(ZoomLevel::from_percent(200));
         assert_eq!(first.zoom().percent(), 200);
         assert_eq!(second.zoom(), ZoomLevel::DEFAULT);
+    }
+
+    #[test]
+    fn font_profile_is_per_document_and_does_not_mark_content_modified() {
+        let mut first = Document::new();
+        let second = Document::new();
+        let font = EditorFont::new("Consolas", 12).unwrap();
+
+        first.set_font(Some(font));
+
+        assert_eq!(first.font(), Some(font));
+        assert_eq!(second.font(), None);
+        assert!(!first.is_modified());
+        assert!(first.content().is_empty());
     }
 
     #[test]

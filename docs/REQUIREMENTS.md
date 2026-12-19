@@ -33,9 +33,10 @@ Out of scope: AI, accounts, cloud synchronization, telemetry, plugins, syntax hi
 | FR-18 | Support optional word wrap. | 3 | Implemented in B5 (View → Word Wrap, off by default, per document). Windows validation pending. |
 | FR-19 | Evaluate a compact status bar. | 3 | Not implemented; subject to product value and layout review. |
 | FR-20 | Allow font and theme customization. | 4 | Partial: fixed dark editor theme exists; configurable font/theme is not implemented. |
-| FR-21 | Persist user preferences and window geometry. | 4 | Not implemented. |
+| FR-21 | Persist user preferences and window geometry. | 4 | Partial: default Word Wrap and zoom for new documents are persisted in `%LOCALAPPDATA%\JustNotes\settings.txt` through Settings... (ADR-0012). Window geometry is not implemented. |
 | FR-22 | Provide application icon, manifest and DPI awareness. | 4 | Not implemented. |
 | FR-23 | Apply rounded corners where supported. | 4 | Not implemented; optional and platform-dependent. |
+| FR-25 | Find and replace text in the active document. | 3 | Implemented in B6 (Edit → Find/Replace, Ctrl+F, Ctrl+H, F3, Shift+F3; Match case, Wrap around, Replace All as one undo step). Windows validation pending. |
 
 ## Non-functional requirements
 
