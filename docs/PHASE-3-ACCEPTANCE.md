@@ -40,6 +40,44 @@ Policy: ADR-0008 (encodings), ADR-0007 (line endings).
 - Save As keeps the document's encoding; there is no encoding selector.
 - Win32 changes in B1: none. `window.rs` and `dialogs.rs` were not compiled in this environment (Windows target unavailable).
 
+## B2 — Go to Line
+
+Policy: ADR-0009 (in-memory dialog template). Lines are 1-based. The caret goes to the start of the requested line.
+
+### Automated (Linux harness, observed)
+
+| ID | Criterion | Status |
+|---|---|---|
+| P3-B2-A01 | Input is trimmed; leading zeros are accepted; `0`, negatives, empty and non-numeric input are rejected with distinct reasons. | Automated |
+| P3-B2-A02 | Digits beyond `usize` are reported as out of range, not as a parse failure. | Automated |
+| P3-B2-A03 | Empty text has one line; CRLF breaks start lines; a trailing CRLF creates an empty last line. | Automated |
+| P3-B2-A04 | Line starts are UTF-16 indices; non-BMP characters count as two units. | Automated |
+| P3-B2-A05 | The first line starts at 0; a line beyond the total is out of range with the total reported. | Automated |
+| P3-B2-A06 | The dialog template is laid out as DLGTEMPLATE/DLGITEMTEMPLATE: header, DWORD-aligned items, font when DS_SETFONT is set, UTF-16 titles, no trailing words. | Automated (layout only) |
+
+### Windows (manual, not yet run)
+
+| ID | Procedure | Expected |
+|---|---|---|
+| P3-B2-M01 | Press Ctrl+G, and also use Edit → Go to Line... | The prompt opens centred over the main window with the title "Go to Line". |
+| P3-B2-M02 | Empty document, enter `1`, OK. | No error; caret at position 0; typing inserts at the start. |
+| P3-B2-M03 | Multi-line LF, CRLF and CR files (opened from disk), go to first, middle and last line. | Caret on the start of the requested line each time. |
+| P3-B2-M04 | Enter `0`, `-1`, `abc`, and leave the field empty. | A specific message for each; the prompt reopens with the entry still in the field. |
+| P3-B2-M05 | Enter a number greater than the line count. | Message names the requested line and the total. The prompt reopens. |
+| P3-B2-M06 | Cancel, Esc, and the close button. | Nothing changes; the caret stays where it was. |
+| P3-B2-M07 | A long document, go to a line far below the visible area. | The line is scrolled into view and the EDIT has focus (typing works at once). |
+| P3-B2-M08 | Enter (default button) confirms the prompt. | Same as OK. |
+| P3-B2-M09 | Document with emoji on earlier lines, go to a later line. | Caret lands on the correct line (no offset from surrogate pairs). |
+| P3-B2-M10 | Two tabs, go to a line in the second tab. | Only the active document moves; the other tab's caret is unchanged. |
+| P3-B2-M11 | Go to a line, then Undo. | Undo still works on the text; the caret move is not an edit. |
+| P3-B2-M12 | Dialog appearance: font, spacing, and tab order (edit → OK → Cancel). | Looks like a native Windows dialog; Tab moves between controls as expected. |
+
+### Known limitations (B2)
+
+- The dialog's Win32 calls (`DialogBoxIndirectParamW`, dialog procedure, `SetFocus`) were written without a Windows compiler in this environment. The first Windows build is the first compile of this code.
+- The prompt starts empty. It does not pre-fill the current line.
+- The number is not restricted to digits while typing (ES_NUMBER is not set), so invalid characters are reported after OK instead of being blocked.
+
 ### Commands to run on Windows
 
 ```

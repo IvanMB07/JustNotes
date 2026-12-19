@@ -26,7 +26,7 @@ Out of scope: AI, accounts, cloud synchronization, telemetry, plugins, syntax hi
 | FR-12 | Detect, decode and preserve supported encodings. | 3 | Implemented in B1 (ADR-0008): UTF-8, UTF-8 BOM, UTF-16 LE/BE. Windows validation pending. |
 | FR-13 | Preserve CRLF, LF and CR line-ending conventions. | 3 | Not implemented; EOL metadata types do not imply round-trip support. |
 | FR-14 | Find and replace text. | 3 | Not implemented. |
-| FR-15 | Go To Line. | 3 | Not implemented. |
+| FR-15 | Go To Line. | 3 | Implemented in B2 (Edit menu, Ctrl+G, native prompt). Windows validation pending. |
 | FR-16 | Insert current date/time using F5. | 3 | Not implemented. |
 | FR-17 | Provide zoom controls. | 3 | Not implemented. |
 | FR-18 | Support optional word wrap. | 3 | Not implemented. |

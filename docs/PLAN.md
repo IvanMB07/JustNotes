@@ -101,7 +101,7 @@ Implement each item as a separate bounded change. Do not batch the entire phase 
 1. [ ] (B1, implemented and automated on Linux; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md) UTF-8/UTF-8 BOM and UTF-16 LE/BE detection, decoding and serialization. Policy in ADR-0008; no silent lossy conversion.
 2. [ ] EOL detection and preservation for CRLF, LF and CR. Define the EDIT control's normalized in-memory representation and test round-trips.
 3. [ ] Find and Replace using native dialogs/notifications where suitable; ensure operations target the correct document and selection.
-4. [ ] Go To Line.
+4. [ ] (B2, implemented and automated on Linux where possible; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md) Go To Line: Edit menu item and Ctrl+G, native modal prompt, caret at the start of the requested line. Decision in ADR-0009.
 5. [ ] Select All and F5 date/time insertion (Select All already exists in the current Edit menu; verify and retain rather than duplicate).
 6. [ ] Zoom controls. Evaluate the native EDIT control's font/message behavior and preserve per-document state.
 7. [ ] Optional word wrap. Evaluate whether changing EDIT styles requires control recreation; preserve content, selection, modified state, undo expectations and HWND mapping.

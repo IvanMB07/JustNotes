@@ -108,7 +108,9 @@ The ordered document collection is the logical tab order. Native tab indices are
 | `src/tabs.rs` | UI-layer document/EDIT associations |
 | `src/encoding.rs` | Pure encoding rules: BOM detection, decode and encode (ADR-0008) |
 | `src/file.rs` | File read/write through `encoding`, and safe atomic save operations |
-| `src/dialogs.rs` | Native common dialogs and message boxes |
+| `src/dialogs.rs` | Native common dialogs, message boxes and the Go to Line prompt |
+| `src/dialog_template.rs` | Pure layout of the in-memory dialog template (ADR-0009) |
+| `src/goto.rs` | Pure Go to Line rules: input parsing, line counting and line starts |
 | `src/menu.rs` | Menus, commands and accelerators |
 | `src/theme.rs` | Palette, brush lifetime and DWM title-bar request |
 
@@ -167,6 +169,11 @@ Current behavior (Phase 3 B1, ADR-0008):
 - Detect the dominant line-break style (CRLF, LF or CR) on load. An unmodified document is saved with its stored content unchanged; a modified one is converted to the dominant style. Mixed line breaks are normalized only after the user confirms the save (ADR-0007); cancelling keeps the document open and unchanged.
 
 Phase 3 B1 implements the policy above. Known limitation: UTF-16 without BOM is read as UTF-8 when it has no NUL bytes and valid UTF-8 content; no heuristic detection is added.
+
+### Line navigation (Phase 3 B2)
+
+- Go to Line counts lines in the EDIT text, where a hard break is CRLF (`Document::text_for_edit`). The EDIT control does not wrap lines (`ES_AUTOHSCROLL`), so these are the visible lines. Word wrap (B7) would change this and must revisit it.
+- Positions are UTF-16 indices into the EDIT text, as EDIT messages expect. `goto.rs` computes them from the text that `edit_text_units` reads.
 
 ## UI evolution constraints
 

@@ -2,7 +2,7 @@
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    VK_A, VK_BACK, VK_C, VK_DELETE, VK_N, VK_O, VK_S, VK_V, VK_W, VK_X, VK_Y, VK_Z,
+    VK_A, VK_BACK, VK_C, VK_DELETE, VK_G, VK_N, VK_O, VK_S, VK_V, VK_W, VK_X, VK_Y, VK_Z,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateAcceleratorTableW, CreateMenu, CreatePopupMenu, DestroyAcceleratorTable,
@@ -25,6 +25,7 @@ pub enum Command {
     Copy,
     Paste,
     SelectAll,
+    GoToLine,
     DeleteNextWord,
     DeletePreviousWord,
     About,
@@ -32,7 +33,7 @@ pub enum Command {
 
 impl Command {
     /// All commands in stable order.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -45,6 +46,7 @@ impl Command {
         Self::Copy,
         Self::Paste,
         Self::SelectAll,
+        Self::GoToLine,
         Self::DeleteNextWord,
         Self::DeletePreviousWord,
         Self::About,
@@ -68,6 +70,7 @@ impl Command {
             Self::DeleteNextWord => 1013,
             Self::DeletePreviousWord => 1014,
             Self::About => 1015,
+            Self::GoToLine => 1016,
         }
     }
 
@@ -104,6 +107,8 @@ const EDIT_ITEMS: &[MenuItem] = &[
     MenuItem::Command(Command::Paste, w!("&Paste\tCtrl+V")),
     MenuItem::Separator,
     MenuItem::Command(Command::SelectAll, w!("Select &All\tCtrl+A")),
+    MenuItem::Separator,
+    MenuItem::Command(Command::GoToLine, w!("&Go to Line...\tCtrl+G")),
 ];
 
 const HELP_ITEMS: &[MenuItem] = &[MenuItem::Command(Command::About, w!("&About JustNotes"))];
@@ -178,6 +183,11 @@ const ACCELERATOR_SPECS: &[AcceleratorSpec] = &[
         command: Command::SelectAll,
         flags: CTRL,
         key: VK_A.0,
+    },
+    AcceleratorSpec {
+        command: Command::GoToLine,
+        flags: CTRL,
+        key: VK_G.0,
     },
     AcceleratorSpec {
         command: Command::DeleteNextWord,
@@ -342,6 +352,7 @@ mod tests {
             Command::Copy,
             Command::Paste,
             Command::SelectAll,
+            Command::GoToLine,
             Command::DeleteNextWord,
             Command::DeletePreviousWord,
         ] {

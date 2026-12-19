@@ -1,11 +1,13 @@
 //! JustNotes core library
 
 pub mod app;
+pub mod dialog_template;
 pub mod dialogs;
 pub mod document;
 pub mod encoding;
 pub mod eol;
 pub mod file;
+pub mod goto;
 pub mod menu;
 pub mod tabs;
 pub mod theme;

@@ -10,10 +10,11 @@ use windows::Win32::Foundation::{
 use windows::Win32::Graphics::Gdi::{HBRUSH, HDC};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::{
-    InitCommonControlsEx, EM_EMPTYUNDOBUFFER, EM_GETMODIFY, EM_GETSEL, EM_REPLACESEL, EM_SETMODIFY,
-    EM_SETSEL, ICC_TAB_CLASSES, INITCOMMONCONTROLSEX, NMHDR, TAB_CONTROL_ITEM_STATE, TCIF_TEXT,
-    TCITEMHEADERA_MASK, TCITEMW, TCM_DELETEALLITEMS, TCM_DELETEITEM, TCM_GETCURSEL,
-    TCM_GETITEMCOUNT, TCM_INSERTITEMW, TCM_SETCURSEL, TCN_SELCHANGE, TCS_FOCUSNEVER, TCS_TABS,
+    InitCommonControlsEx, EM_EMPTYUNDOBUFFER, EM_GETMODIFY, EM_GETSEL, EM_REPLACESEL,
+    EM_SCROLLCARET, EM_SETMODIFY, EM_SETSEL, ICC_TAB_CLASSES, INITCOMMONCONTROLSEX, NMHDR,
+    TAB_CONTROL_ITEM_STATE, TCIF_TEXT, TCITEMHEADERA_MASK, TCITEMW, TCM_DELETEALLITEMS,
+    TCM_DELETEITEM, TCM_GETCURSEL, TCM_GETITEMCOUNT, TCM_INSERTITEMW, TCM_SETCURSEL, TCN_SELCHANGE,
+    TCS_FOCUSNEVER, TCS_TABS,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -34,6 +35,7 @@ use crate::app::{confirm_modified_document, AppState};
 use crate::dialogs;
 use crate::document::Document;
 use crate::file::{read_text_file, write_text_file};
+use crate::goto;
 use crate::menu::{self, Accelerators, Command};
 use crate::tabs::TabsState;
 use crate::theme;
@@ -1280,6 +1282,50 @@ fn select_all(hwnd: HWND) {
     let _ = unsafe { SendMessageW(edit, EM_SETSEL, WPARAM(0), LPARAM(-1)) };
 }
 
+/// Ask for a 1-based line number and move the caret to the start of that line.
+/// Invalid input and out-of-range numbers are reported, and the prompt reopens with the entry.
+fn go_to_line(hwnd: HWND) {
+    let Some(edit) = edit_handle(hwnd) else {
+        return;
+    };
+    let units = match edit_text_units(edit) {
+        Ok(units) => units,
+        Err(error) => {
+            dialogs::show_error(hwnd, &error);
+            return;
+        }
+    };
+    let total_lines = goto::line_count(&units);
+    let mut input = String::new();
+    loop {
+        let Some(text) = dialogs::prompt_line_number(hwnd, total_lines, &input) else {
+            return;
+        };
+        match goto::resolve_line(&text, &units) {
+            Ok(index) => {
+                select_caret_at(edit, index);
+                return;
+            }
+            Err(error) => {
+                dialogs::show_error(hwnd, &error.to_string());
+                input = text;
+            }
+        }
+    }
+}
+
+/// Place the caret at `index` (a UTF-16 position), scroll it into view and focus the EDIT.
+fn select_caret_at(edit: HWND, index: usize) {
+    // SAFETY: `edit` is the live EDIT control. EM_SETSEL takes integer positions and no pointers;
+    // equal start and end place the caret without selecting text.
+    let _ = unsafe { SendMessageW(edit, EM_SETSEL, WPARAM(index), LPARAM(index as isize)) };
+    // SAFETY: `edit` is live; EM_SCROLLCARET takes no pointers and only scrolls the view.
+    let _ = unsafe { SendMessageW(edit, EM_SCROLLCARET, WPARAM(0), LPARAM(0)) };
+    // SAFETY: `edit` is a live child window. SetFocus takes no pointers. A failure leaves focus
+    // where it is, which is not worth interrupting the user for.
+    let _ = unsafe { SetFocus(edit) };
+}
+
 fn delete_word(hwnd: HWND, direction: WordDeleteDirection) {
     let Some(edit) = edit_handle(hwnd) else {
         return;
@@ -1607,6 +1653,7 @@ fn handle_command(hwnd: HWND, command: Command) {
         Command::SelectAll => select_all(hwnd),
         Command::DeleteNextWord => delete_word(hwnd, WordDeleteDirection::Next),
         Command::DeletePreviousWord => delete_word(hwnd, WordDeleteDirection::Previous),
+        Command::GoToLine => go_to_line(hwnd),
         Command::About => dialogs::show_about(hwnd),
     }
 }
