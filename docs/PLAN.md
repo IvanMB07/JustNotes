@@ -22,7 +22,7 @@ Constraints:
 | Native editing surface and fixed dark theme | Implemented | Multiline EDIT, charcoal background and soft-white text; DWM title bar is best-effort. |
 | Menus, accelerators, dialogs and file operations | Implemented | UTF-8 and optional UTF-8 BOM; atomic save path. Redo unavailable in classic EDIT. |
 | Multi-document tabs | Implemented in code | SysTabControl32, one EDIT per DocumentId, native + button, per-document save/close handling. Manual desktop acceptance remains pending. |
-| Text encoding and EOL compatibility | Partial | UTF-8 (+ optional BOM) supported. UTF-16 BOMs rejected explicitly; broader support and EOL preservation pending. |
+| Text encoding and EOL compatibility | Partial | UTF-8 (+ optional BOM) and UTF-16 LE/BE (BOM) supported (Phase 3 B1, ADR-0008; Windows validation pending). EOL preservation per ADR-0007. |
 | Daily-use editing features | Not implemented | Find/Replace, Go To Line, date/time, zoom, word wrap and status bar. |
 | Configurable appearance and preferences | Not implemented | Current dark palette is fixed. |
 | Performance evaluation | Not started | No comparative measurements accepted yet. |
@@ -98,13 +98,14 @@ Add tests incrementally, not speculatively for all future functionality. Use aut
 
 Implement each item as a separate bounded change. Do not batch the entire phase into one unreviewable patch.
 
-1. [ ] UTF-8/UTF-8 BOM and UTF-16 LE/BE detection, decoding and serialization. Define an explicit policy for invalid or ambiguous byte sequences; no silent lossy conversion.
+1. [ ] (B1, implemented and automated on Linux; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md) UTF-8/UTF-8 BOM and UTF-16 LE/BE detection, decoding and serialization. Policy in ADR-0008; no silent lossy conversion.
 2. [ ] EOL detection and preservation for CRLF, LF and CR. Define the EDIT control's normalized in-memory representation and test round-trips.
 3. [ ] Find and Replace using native dialogs/notifications where suitable; ensure operations target the correct document and selection.
-4. [ ] Go To Line.
-5. [ ] Select All and F5 date/time insertion (Select All already exists in the current Edit menu; verify and retain rather than duplicate).
-6. [ ] Zoom controls. Evaluate the native EDIT control's font/message behavior and preserve per-document state.
-7. [ ] Optional word wrap. Evaluate whether changing EDIT styles requires control recreation; preserve content, selection, modified state, undo expectations and HWND mapping.
+4. [ ] (B2, implemented and automated on Linux where possible; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md) Go To Line: Edit menu item and Ctrl+G, native modal prompt, caret at the start of the requested line. Decision in ADR-0009.
+4b. [ ] (Open Recent, implemented as a separate block; pending Windows validation) File → Open Recent with the last 10 files, persisted in LocalAppData. Decision in ADR-0010.
+5. [ ] (B3, implemented and automated on Linux where possible; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md) F5 inserts the Windows regional short date and time at the caret. Select All already exists and is retained.
+6. [ ] (B4, implemented and validated on Windows; see docs/PHASE-3-ACCEPTANCE.md) View → Zoom with Zoom In, Zoom Out and Restore Default Zoom, 50% to 300% in 10-point steps, kept per document through the EDIT control's font.
+7. [ ] (B5, implemented and automated on Linux where possible; pending Windows validation, see docs/PHASE-3-ACCEPTANCE.md) Word wrap in View → Word Wrap, off by default and kept per document. The EDIT control is recreated on toggle because its wrap style is fixed at creation; undo history is not kept (documented limitation).
 8. [ ] Evaluate a compact status bar for line/column, encoding and EOL. Implement only if it adds clear value without crowding the editing surface.
 
 Technical gate: before adding functionality the EDIT control may not support adequately, document the limitation and compare the smallest native Win32 alternatives. Do not introduce a UI framework or a heavy editor dependency without explicit product approval and a documented ADR.
@@ -161,7 +162,7 @@ Repeat measurements and publish methodology and raw observations. Treat single-d
 - Empty document and empty file.
 - Accented characters and emoji.
 - UTF-8 with and without BOM.
-- UTF-16 LE/BE fixtures (currently expected to show explicit unsupported-encoding errors until Phase 3).
+- UTF-16 LE/BE fixtures: now decoded and saved (Phase 3 B1). Former expectations of explicit unsupported-encoding errors are obsolete.
 - LF, CRLF and CR fixtures.
 - Representative large text file.
 - Read-only path, missing path and permission-denied save.

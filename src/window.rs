@@ -10,34 +10,43 @@ use windows::Win32::Foundation::{
 use windows::Win32::Graphics::Gdi::{HBRUSH, HDC};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::{
-    InitCommonControlsEx, EM_EMPTYUNDOBUFFER, EM_GETMODIFY, EM_GETSEL, EM_REPLACESEL, EM_SETMODIFY,
-    EM_SETSEL, ICC_TAB_CLASSES, INITCOMMONCONTROLSEX, NMHDR, TAB_CONTROL_ITEM_STATE, TCIF_TEXT,
-    TCITEMHEADERA_MASK, TCITEMW, TCM_DELETEALLITEMS, TCM_DELETEITEM, TCM_GETCURSEL,
-    TCM_GETITEMCOUNT, TCM_INSERTITEMW, TCM_SETCURSEL, TCN_SELCHANGE, TCS_FOCUSNEVER, TCS_TABS,
+    InitCommonControlsEx, EM_EMPTYUNDOBUFFER, EM_GETMODIFY, EM_GETSEL, EM_REPLACESEL,
+    EM_SCROLLCARET, EM_SETMODIFY, EM_SETSEL, ICC_TAB_CLASSES, INITCOMMONCONTROLSEX, NMHDR,
+    TAB_CONTROL_ITEM_STATE, TCIF_TEXT, TCITEMHEADERA_MASK, TCITEMW, TCM_DELETEALLITEMS,
+    TCM_DELETEITEM, TCM_GETCURSEL, TCM_GETITEMCOUNT, TCM_INSERTITEMW, TCM_SETCURSEL, TCN_SELCHANGE,
+    TCS_FOCUSNEVER, TCS_TABS,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
-    GetClassLongPtrW, GetClientRect, GetMessageW, GetWindowLongPtrW, IsWindow, LoadCursorW,
-    MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SendMessageW, SetMenu,
-    SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateAcceleratorW, TranslateMessage,
-    UnregisterClassW, BN_CLICKED, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, EN_CHANGE, ES_AUTOHSCROLL,
-    ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_WANTRETURN, GCLP_HBRBACKGROUND, GWLP_USERDATA,
-    GWL_STYLE, HICON, HMENU, IDC_ARROW, MSG, SW_HIDE, SW_SHOWNORMAL, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY,
-    WM_GETTEXT, WM_GETTEXTLENGTH, WM_NCDESTROY, WM_NOTIFY, WM_PASTE, WM_SETFOCUS, WM_SETTEXT,
-    WM_SIZE, WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW,
-    WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    GetClassLongPtrW, GetClientRect, GetMenu, GetMessageW, GetWindowLongPtrW, IsWindow,
+    LoadCursorW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SendMessageW,
+    SetMenu, SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateAcceleratorW,
+    TranslateMessage, UnregisterClassW, BN_CLICKED, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT,
+    EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_WANTRETURN,
+    GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HICON, HMENU, IDC_ARROW, MSG, SW_HIDE,
+    SW_SHOWNORMAL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT,
+    WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_GETTEXT, WM_GETTEXTLENGTH, WM_MOUSEWHEEL,
+    WM_NCDESTROY, WM_NOTIFY, WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_UNDO,
+    WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_TABSTOP,
+    WS_VISIBLE, WS_VSCROLL,
 };
 
 use crate::app::{confirm_modified_document, AppState};
+use crate::clock;
 use crate::dialogs;
 use crate::document::Document;
 use crate::file::{read_text_file, write_text_file};
+use crate::goto;
 use crate::menu::{self, Accelerators, Command};
+use crate::recent::{self, RecentFiles};
 use crate::tabs::TabsState;
 use crate::theme;
 use crate::win32::to_wide_null;
+use crate::wrap;
+use crate::zoom::{ZoomLevel, WHEEL_DELTA};
+use crate::zoom_fonts::ZoomFonts;
 
 const WINDOW_CLASS_NAME: PCWSTR = w!("JustNotesMainWindow");
 const WINDOW_TITLE: PCWSTR = w!("JustNotes");
@@ -46,6 +55,10 @@ const WINDOW_HEIGHT: i32 = 600;
 const EDIT_CONTROL_ID: usize = 100;
 const TAB_CONTROL_ID: usize = 101;
 const NEW_TAB_BUTTON_ID: usize = 102;
+/// `MK_CONTROL` from Winuser.h: bit set in the low word of `WM_MOUSEWHEEL` wParam.
+const MK_CONTROL_WPARAM: usize = 0x0008;
+/// Subclass identifier for the wheel handler installed on every EDIT control.
+const EDIT_SUBCLASS_ID: usize = 1;
 const TAB_HEIGHT: i32 = 28;
 const NEW_TAB_BUTTON_WIDTH: i32 = 32;
 const NEW_TAB_BUTTON_GAP: i32 = 4;
@@ -64,6 +77,14 @@ struct WindowState {
     tabs: TabsState,
     new_tab_button_hwnd: HWND,
     suppress_change: bool,
+    /// Open Recent history. Kept separate from documents (Phase 3, Open Recent).
+    recent: RecentFiles,
+    /// Where the history is saved; `None` when LOCALAPPDATA is unavailable.
+    recent_path: Option<std::path::PathBuf>,
+    /// Zoom fonts shared by every document's EDIT control (Phase 3, B4).
+    zoom_fonts: ZoomFonts,
+    /// Partial wheel rotation carried to the next Ctrl+wheel message.
+    wheel_remainder: i32,
 }
 
 /// Run the native JustNotes application until the main window closes.
@@ -234,7 +255,7 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
     }
 
     let tab_hwnd = create_tab_control(hwnd, hinstance)?;
-    let edit_hwnd = create_edit_control(hwnd, hinstance)?;
+    let edit_hwnd = create_edit_control(hwnd, hinstance, true)?;
     let new_tab_button_hwnd = create_new_tab_button(hwnd, hinstance)?;
     let menu_bar = menu::create_menu_bar()?;
     // SAFETY: `hwnd` is the live main window and `menu_bar` is a valid owned menu handle.
@@ -254,6 +275,8 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
         .map_err(|error| format!("failed to register tab control: {error}"))?;
     tabs.add_tab(doc_id, edit_hwnd)
         .map_err(|error| format!("failed to register initial EDIT control: {error}"))?;
+    let recent_path = recent::default_store_path();
+    let recent = recent_path.as_deref().map(recent::load).unwrap_or_default();
     set_window_state(
         hwnd,
         Box::new(WindowState {
@@ -261,8 +284,13 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
             tabs,
             new_tab_button_hwnd,
             suppress_change: false,
+            recent,
+            recent_path,
+            zoom_fonts: ZoomFonts::new(),
+            wheel_remainder: 0,
         }),
     )?;
+    sync_recent_menu(hwnd);
 
     insert_tab_item(hwnd, 0, "Untitled")?;
     load_edit_text(hwnd, "")?;
@@ -303,16 +331,20 @@ fn create_tab_control(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String
     .map_err(|error| format!("failed to create native tab control: {error}"))
 }
 
-fn create_edit_control(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String> {
+fn create_edit_control(
+    parent: HWND,
+    hinstance: HINSTANCE,
+    word_wrap: bool,
+) -> Result<HWND, String> {
     // SAFETY: `parent` is the live main window; "EDIT" and the empty title are static
     // null-terminated UTF-16 literals; the module instance is valid; the child control ID is
     // passed as the menu handle; no creation data is needed.
-    unsafe {
+    let edit = unsafe {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             w!("EDIT"),
             w!(""),
-            WINDOW_STYLE(EDIT_STYLE),
+            WINDOW_STYLE(wrap::edit_style(EDIT_STYLE, word_wrap)),
             0,
             0,
             0,
@@ -323,7 +355,45 @@ fn create_edit_control(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, Strin
             None,
         )
     }
-    .map_err(|error| format!("failed to create EDIT control: {error}"))
+    .map_err(|error| format!("failed to create EDIT control: {error}"))?;
+    // SAFETY: `edit` is a live child on this UI thread, `edit_subclass_proc` has the
+    // SUBCLASSPROC signature, and the reference data is only read while the control lives.
+    if !unsafe {
+        SetWindowSubclass(
+            edit,
+            Some(edit_subclass_proc),
+            EDIT_SUBCLASS_ID,
+            parent.0 as usize,
+        )
+    }
+    .as_bool()
+    {
+        // SAFETY: `edit` was just created and is not registered anywhere; roll it back.
+        let _ = unsafe { DestroyWindow(edit) };
+        return Err("failed to install mouse wheel handler on EDIT control".to_string());
+    }
+    Ok(edit)
+}
+
+unsafe extern "system" fn edit_subclass_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    uid: usize,
+    refdata: usize,
+) -> LRESULT {
+    if msg == WM_MOUSEWHEEL && uid == EDIT_SUBCLASS_ID && refdata != 0 {
+        let main_hwnd = HWND(refdata as *mut c_void);
+        if let Some(delta) = ctrl_wheel_delta(wparam) {
+            apply_wheel_zoom(main_hwnd, delta);
+            return LRESULT(0);
+        }
+        reset_wheel_remainder(main_hwnd);
+    }
+    // SAFETY: `hwnd` is the live EDIT control Windows passed to this subclass; comctl32 owns
+    // the chain and DefSubclassProc forwards the unchanged parameters to the next procedure.
+    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
 }
 
 fn create_new_tab_button(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String> {
@@ -577,6 +647,17 @@ fn run_message_loop(hwnd: HWND, accelerators: &Accelerators) -> Result<(), Strin
         }
         if result.0 == 0 {
             return Ok(());
+        }
+
+        // WM_MOUSEWHEEL goes to the focus window (normally the EDIT, which scrolls on it),
+        // not the window under the cursor. Handle Ctrl+wheel here so it zooms the active
+        // document whatever child has focus; without Ctrl, pass the wheel through unchanged.
+        if message.message == WM_MOUSEWHEEL {
+            if let Some(delta) = ctrl_wheel_delta(message.wParam) {
+                apply_wheel_zoom(hwnd, delta);
+                continue;
+            }
+            reset_wheel_remainder(hwnd);
         }
 
         // SAFETY: `hwnd` is the live main window, `accelerators` owns a live accelerator table,
@@ -992,6 +1073,8 @@ fn activate_document(
         return Err("the selected EDIT control could not be made exclusively visible".to_string());
     }
 
+    apply_document_zoom(hwnd, doc_id);
+    sync_word_wrap_menu(hwnd, doc_id);
     // SAFETY: new_edit is a live child control on the current UI thread.
     let _ = unsafe { SetFocus(new_edit) };
     refresh_title(hwnd);
@@ -1028,7 +1111,7 @@ fn destroy_unregistered_edit(edit: HWND) -> Result<(), String> {
 
 fn add_document_tab(hwnd: HWND, hinstance: HINSTANCE, document: Document) -> bool {
     let previous_id = with_state(hwnd, |state| state.app.active_id()).flatten();
-    let edit = match create_edit_control(hwnd, hinstance) {
+    let edit = match create_edit_control(hwnd, hinstance, document.word_wrap()) {
         Ok(edit) => edit,
         Err(error) => {
             dialogs::show_error(hwnd, &error);
@@ -1234,11 +1317,18 @@ fn open_document(hwnd: HWND) {
     let Some(path) = choose_file_path(hwnd, false) else {
         return;
     };
+    open_path(hwnd, path);
+}
+
+/// Open `path` in a tab, or focus its tab when it is already open. A successful open is recorded
+/// in Open Recent. A failed open is reported and not recorded.
+fn open_path(hwnd: HWND, path: std::path::PathBuf) {
     // A file that is already open is focused instead of opening a second document for it.
     if let Some(existing_id) = with_state(hwnd, |state| state.app.find_by_path(&path)).flatten() {
         let previous_id = with_state(hwnd, |state| state.app.active_id()).flatten();
-        if let Err(error) = activate_document(hwnd, previous_id, existing_id) {
-            dialogs::show_error(hwnd, &error);
+        match activate_document(hwnd, previous_id, existing_id) {
+            Ok(()) => record_recent(hwnd, &path),
+            Err(error) => dialogs::show_error(hwnd, &error),
         }
         return;
     }
@@ -1249,6 +1339,7 @@ fn open_document(hwnd: HWND) {
             return;
         }
     };
+    let recorded = path.clone();
     let document = Document::from_loaded(path, loaded.content, loaded.encoding);
     // SAFETY: a null module name requests the current process module; the handle is borrowed
     // and remains valid for the process lifetime.
@@ -1259,7 +1350,80 @@ fn open_document(hwnd: HWND) {
             return;
         }
     };
-    let _ = add_document_tab(hwnd, hinstance, document);
+    if add_document_tab(hwnd, hinstance, document) {
+        record_recent(hwnd, &recorded);
+    }
+}
+
+/// Open the Recent entry at `index`. A file that no longer exists is reported, and the user can
+/// remove its entry.
+fn open_recent(hwnd: HWND, index: usize) {
+    let Some(path) = with_state(hwnd, |state| state.recent.paths().get(index).cloned()).flatten()
+    else {
+        return;
+    };
+    if !path.exists() {
+        if dialogs::confirm_remove_recent(hwnd, &path.display().to_string()) {
+            remove_recent_entry(hwnd, index);
+        }
+        return;
+    }
+    open_path(hwnd, path);
+}
+
+/// Put `path` at the top of the Open Recent history, save it and refresh the menu.
+fn record_recent(hwnd: HWND, path: &std::path::Path) {
+    with_state(hwnd, |state| {
+        state.recent.record(path);
+        save_recent_files(state);
+    });
+    sync_recent_menu(hwnd);
+}
+
+fn remove_recent_entry(hwnd: HWND, index: usize) {
+    with_state(hwnd, |state| {
+        state.recent.remove(index);
+        save_recent_files(state);
+    });
+    sync_recent_menu(hwnd);
+}
+
+fn clear_recent_files(hwnd: HWND) {
+    with_state(hwnd, |state| {
+        state.recent.clear();
+        save_recent_files(state);
+    });
+    sync_recent_menu(hwnd);
+}
+
+/// Save the history when a location is known. The history is a convenience, so a failed write
+/// is not reported: it must never interrupt editing.
+fn save_recent_files(state: &WindowState) {
+    if let Some(path) = &state.recent_path {
+        let _ = recent::save(path, &state.recent);
+    }
+}
+
+/// Rebuild the Open Recent submenu from the current history.
+fn sync_recent_menu(hwnd: HWND) {
+    let labels: Vec<String> = with_state(hwnd, |state| {
+        state
+            .recent
+            .paths()
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect()
+    })
+    .unwrap_or_default();
+    // SAFETY: `hwnd` is the live main window. GetMenu takes no pointers and returns the menu bar
+    // that the window owns, or null.
+    let menu_bar = unsafe { GetMenu(hwnd) };
+    if menu_bar.0.is_null() {
+        return;
+    }
+    if let Err(error) = menu::refresh_recent_menu(menu_bar, &labels) {
+        dialogs::show_error(hwnd, &error);
+    }
 }
 
 fn send_to_edit(hwnd: HWND, message: u32) {
@@ -1278,6 +1442,336 @@ fn select_all(hwnd: HWND) {
     // SAFETY: `edit` is the live EDIT control. EM_SETSEL takes integer positions and no
     // pointers; 0..-1 selects the entire control text.
     let _ = unsafe { SendMessageW(edit, EM_SETSEL, WPARAM(0), LPARAM(-1)) };
+}
+
+/// Ask for a 1-based line number and move the caret to the start of that line.
+/// Invalid input and out-of-range numbers are reported, and the prompt reopens with the entry.
+fn go_to_line(hwnd: HWND) {
+    let Some(edit) = edit_handle(hwnd) else {
+        return;
+    };
+    let units = match edit_text_units(edit) {
+        Ok(units) => units,
+        Err(error) => {
+            dialogs::show_error(hwnd, &error);
+            return;
+        }
+    };
+    let total_lines = goto::line_count(&units);
+    let mut input = String::new();
+    loop {
+        let Some(text) = dialogs::prompt_line_number(hwnd, total_lines, &input) else {
+            return;
+        };
+        match goto::resolve_line(&text, &units) {
+            Ok(index) => {
+                select_caret_at(edit, index);
+                return;
+            }
+            Err(error) => {
+                dialogs::show_error(hwnd, &error.to_string());
+                input = text;
+            }
+        }
+    }
+}
+
+/// Ctrl+wheel rotation from a `WM_MOUSEWHEEL` wParam, or `None` when Ctrl is not held. The
+/// low word carries `MK_CONTROL`; the high word is a signed 16-bit delta in wheel units.
+fn ctrl_wheel_delta(wparam: WPARAM) -> Option<i32> {
+    if wparam.0 & MK_CONTROL_WPARAM == 0 {
+        return None;
+    }
+    Some(i32::from((wparam.0 >> 16) as i16))
+}
+
+/// Apply complete wheel detents from `delta` to the active document's zoom level.
+/// Apply complete wheel detents from `delta` to the active document's zoom level.
+fn apply_wheel_zoom(hwnd: HWND, delta: i32) {
+    let steps = delta / WHEEL_DELTA;
+    if steps > 0 {
+        for _ in 0..steps.unsigned_abs() {
+            change_zoom(hwnd, ZoomLevel::zoom_in);
+        }
+    } else if steps < 0 {
+        for _ in 0..(-steps).unsigned_abs() {
+            change_zoom(hwnd, ZoomLevel::zoom_out);
+        }
+    }
+}
+
+fn reset_wheel_remainder(hwnd: HWND) {
+    let _ = with_state(hwnd, |state| state.wheel_remainder = 0);
+}
+
+/// Change the active document's zoom one step, or back to the default. The level is stored on
+/// the document, so each tab keeps its own zoom; the text and the modified state are untouched.
+fn change_zoom(hwnd: HWND, step: fn(ZoomLevel) -> ZoomLevel) {
+    let Some(doc_id) = with_state(hwnd, |state| state.app.active_id()).flatten() else {
+        return;
+    };
+    let changed = with_state(hwnd, |state| {
+        let document = state.app.document_mut(doc_id)?;
+        let current = document.zoom();
+        let next = step(current);
+        if next == current {
+            return None;
+        }
+        document.set_zoom(next);
+        Some(())
+    })
+    .flatten()
+    .is_some();
+    if changed {
+        apply_document_zoom(hwnd, doc_id);
+    }
+}
+
+/// Give the EDIT control of `doc_id` the font for its zoom level, and show that level in the
+/// View → Zoom caption. Used when a document becomes active and after its zoom changes.
+fn apply_document_zoom(hwnd: HWND, doc_id: crate::document::DocumentId) {
+    let Some((edit, percent)) = with_state(hwnd, |state| {
+        let edit = state.tabs.get_edit_hwnd(doc_id)?;
+        let percent = state.app.document(doc_id)?.zoom().percent();
+        Some((edit, percent))
+    })
+    .flatten() else {
+        return;
+    };
+    let font = match with_state(hwnd, |state| state.zoom_fonts.font_for(percent)) {
+        Some(Ok(font)) => font,
+        Some(Err(error)) => {
+            dialogs::show_error(hwnd, &error);
+            return;
+        }
+        None => return,
+    };
+    // SAFETY: `edit` is the live EDIT control of this document. WM_SETFONT takes the font handle
+    // in wParam (null restores the EDIT control's stock font); the font belongs to the window's
+    // ZoomFonts cache, which outlives the control. LPARAM TRUE redraws the control.
+    let _ = unsafe { SendMessageW(edit, WM_SETFONT, WPARAM(font.0 as usize), LPARAM(1)) };
+    sync_zoom_menu(hwnd, percent);
+}
+
+/// Refresh the zoom caption in View → Zoom. Errors are ignored: the menu text is informational.
+fn sync_zoom_menu(hwnd: HWND, percent: u16) {
+    // SAFETY: GetMenu takes no pointers and returns the menu bar owned by the window, or null.
+    let menu_bar = unsafe { GetMenu(hwnd) };
+    if menu_bar.0.is_null() {
+        return;
+    }
+    let _ = menu::refresh_zoom_label(menu_bar, percent);
+}
+
+/// Turn word wrap on or off for the active document. Its EDIT control is created again, because
+/// the wrap style is only read when a control is created. The text, selection, caret and modified
+/// state move to the new control. Undo history and the vertical scroll position do not move.
+fn toggle_word_wrap(hwnd: HWND) {
+    let Some((doc_id, wrap)) = with_state(hwnd, |state| {
+        let doc_id = state.app.active_id()?;
+        let wrap = state.app.document(doc_id)?.word_wrap();
+        Some((doc_id, wrap))
+    })
+    .flatten() else {
+        return;
+    };
+    if let Err(error) = recreate_edit_with_wrap(hwnd, doc_id, !wrap) {
+        dialogs::show_error(hwnd, &error);
+    }
+    sync_word_wrap_menu(hwnd, doc_id);
+}
+
+fn recreate_edit_with_wrap(
+    hwnd: HWND,
+    doc_id: crate::document::DocumentId,
+    wrap: bool,
+) -> Result<(), String> {
+    let old_edit = with_state(hwnd, |state| state.tabs.get_edit_hwnd(doc_id))
+        .flatten()
+        .ok_or_else(|| "editor control is not initialized".to_string())?;
+    let units = edit_text_units(old_edit)?;
+    let (selection_start, selection_end) = edit_selection(old_edit);
+    let modified = edit_is_modified(old_edit);
+
+    // SAFETY: A null module name requests the handle of the current executable module, which
+    // stays valid for the process lifetime; it is the same handle used when the window was made.
+    let hinstance: HINSTANCE = unsafe { GetModuleHandleW(None) }
+        .map_err(|error| format!("failed to get module handle: {error}"))?
+        .into();
+    let new_edit = create_edit_control(hwnd, hinstance, wrap)?;
+    if let Err(error) = copy_text_to_edit(
+        hwnd,
+        new_edit,
+        &units,
+        (selection_start, selection_end),
+        modified,
+    ) {
+        discard_new_edit(new_edit);
+        return Err(error);
+    }
+    if let Err(error) = associate_replacement(hwnd, doc_id, old_edit, new_edit, wrap) {
+        discard_new_edit(new_edit);
+        return Err(error);
+    }
+
+    // SAFETY: `new_edit` is the live replacement control; ShowWindow changes only its visibility.
+    let _ = unsafe { ShowWindow(new_edit, SW_SHOWNORMAL) };
+    apply_document_zoom(hwnd, doc_id);
+    // SAFETY: `old_edit` is no longer associated with any document, so it is destroyed exactly once.
+    let _ = unsafe { DestroyWindow(old_edit) };
+    // SAFETY: `new_edit` is live; SetFocus takes no pointers and keeps typing in the editor.
+    let _ = unsafe { SetFocus(new_edit) };
+    Ok(())
+}
+
+/// Size the new control and copy the text, selection and modified flag into it. Change
+/// notifications are suppressed, because the copy is not an edit by the user.
+fn copy_text_to_edit(
+    hwnd: HWND,
+    edit: HWND,
+    units: &[u16],
+    selection: (u32, u32),
+    modified: bool,
+) -> Result<(), String> {
+    resize_edit_to_client(hwnd, edit)?;
+    let mut text = units.to_vec();
+    text.push(0);
+    set_suppress_change(hwnd, true)?;
+    // SAFETY: `edit` is the live new EDIT control; `text` is a live null-terminated UTF-16
+    // buffer that WM_SETTEXT copies. The other messages take integers only and run synchronously.
+    let set_result = unsafe {
+        let result = SendMessageW(edit, WM_SETTEXT, WPARAM(0), LPARAM(text.as_ptr() as isize));
+        let _ = SendMessageW(
+            edit,
+            EM_SETSEL,
+            WPARAM(selection.0 as usize),
+            LPARAM(selection.1 as isize),
+        );
+        let _ = SendMessageW(edit, EM_SETMODIFY, WPARAM(usize::from(modified)), LPARAM(0));
+        result
+    };
+    let _ = set_suppress_change(hwnd, false);
+    if set_result.0 == 0 {
+        return Err("failed to copy text into the new editor".to_string());
+    }
+    Ok(())
+}
+
+/// Make `new_edit` the control of `doc_id` and retire `old_edit` from the tab map. Only the map is
+/// changed here; the old control is destroyed by the caller once the new one is in place.
+fn associate_replacement(
+    hwnd: HWND,
+    doc_id: crate::document::DocumentId,
+    old_edit: HWND,
+    new_edit: HWND,
+    wrap: bool,
+) -> Result<(), String> {
+    with_state(hwnd, |state| {
+        state
+            .tabs
+            .remove_tab(doc_id)
+            .map_err(|error| format!("failed to replace EDIT association: {error}"))?;
+        if let Err(error) = state.tabs.add_tab(doc_id, new_edit) {
+            let _ = state.tabs.add_tab(doc_id, old_edit);
+            return Err(format!("failed to register the new EDIT control: {error}"));
+        }
+        let document = state
+            .app
+            .document_mut(doc_id)
+            .ok_or_else(|| "the document is no longer open".to_string())?;
+        document.set_word_wrap(wrap);
+        Ok(())
+    })
+    .unwrap_or_else(|| Err("window state is not initialized".to_string()))
+}
+
+/// Destroy a control that was created for a replacement and is not associated with a document.
+fn discard_new_edit(edit: HWND) {
+    // SAFETY: `edit` was created by the failed replacement and is not referenced by any document.
+    let _ = unsafe { DestroyWindow(edit) };
+}
+
+fn edit_selection(edit: HWND) -> (u32, u32) {
+    let mut start: u32 = 0;
+    let mut end: u32 = 0;
+    // SAFETY: `edit` is the live EDIT control; both pointers are valid writable DWORDs for the
+    // duration of the synchronous EM_GETSEL call.
+    let _ = unsafe {
+        SendMessageW(
+            edit,
+            EM_GETSEL,
+            WPARAM(&mut start as *mut u32 as usize),
+            LPARAM(&mut end as *mut u32 as isize),
+        )
+    };
+    (start, end)
+}
+
+fn edit_is_modified(edit: HWND) -> bool {
+    // SAFETY: `edit` is the live EDIT control; EM_GETMODIFY takes no pointers.
+    unsafe { SendMessageW(edit, EM_GETMODIFY, WPARAM(0), LPARAM(0)) }.0 != 0
+}
+
+/// Show whether word wrap is on for `doc_id` in the View menu.
+fn sync_word_wrap_menu(hwnd: HWND, doc_id: crate::document::DocumentId) {
+    let Some(wrap) = with_state(hwnd, |state| {
+        state
+            .app
+            .document(doc_id)
+            .map(|document| document.word_wrap())
+    })
+    .flatten() else {
+        return;
+    };
+    // SAFETY: GetMenu takes no pointers and returns the menu bar owned by the window, or null.
+    let menu_bar = unsafe { GetMenu(hwnd) };
+    if menu_bar.0.is_null() {
+        return;
+    }
+    let _ = menu::refresh_word_wrap_check(menu_bar, wrap);
+}
+
+/// Insert the local short date and time at the caret, replacing any selection.
+/// The insertion is one undoable change, marks the document modified and keeps focus on the EDIT.
+fn insert_date_time(hwnd: HWND) {
+    let Some(edit) = edit_handle(hwnd) else {
+        return;
+    };
+    let Some(stamp) = clock::local_stamp() else {
+        dialogs::show_error(hwnd, "Could not read the system date and time.");
+        return;
+    };
+    let text = to_wide_null(&stamp);
+    // SAFETY: `edit` is the live EDIT control. EM_REPLACESEL with TRUE in wParam replaces the
+    // current selection, or inserts at the caret, and records the change as undoable. lParam
+    // points to `text`, a null-terminated UTF-16 buffer that outlives this synchronous call.
+    let _ = unsafe {
+        SendMessageW(
+            edit,
+            EM_REPLACESEL,
+            WPARAM(1),
+            LPARAM(text.as_ptr() as isize),
+        )
+    };
+    // SAFETY: `edit` is live; EM_SETMODIFY takes a boolean in wParam and no pointers. An
+    // insertion always changes the document, so the native flag is set explicitly.
+    let _ = unsafe { SendMessageW(edit, EM_SETMODIFY, WPARAM(1), LPARAM(0)) };
+    handle_edit_change(hwnd, edit);
+    // SAFETY: `edit` is a live child window. SetFocus takes no pointers. A failure leaves focus
+    // where it is.
+    let _ = unsafe { SetFocus(edit) };
+}
+
+/// Place the caret at `index` (a UTF-16 position), scroll it into view and focus the EDIT.
+fn select_caret_at(edit: HWND, index: usize) {
+    // SAFETY: `edit` is the live EDIT control. EM_SETSEL takes integer positions and no pointers;
+    // equal start and end place the caret without selecting text.
+    let _ = unsafe { SendMessageW(edit, EM_SETSEL, WPARAM(index), LPARAM(index as isize)) };
+    // SAFETY: `edit` is live; EM_SCROLLCARET takes no pointers and only scrolls the view.
+    let _ = unsafe { SendMessageW(edit, EM_SCROLLCARET, WPARAM(0), LPARAM(0)) };
+    // SAFETY: `edit` is a live child window. SetFocus takes no pointers. A failure leaves focus
+    // where it is, which is not worth interrupting the user for.
+    let _ = unsafe { SetFocus(edit) };
 }
 
 fn delete_word(hwnd: HWND, direction: WordDeleteDirection) {
@@ -1607,6 +2101,13 @@ fn handle_command(hwnd: HWND, command: Command) {
         Command::SelectAll => select_all(hwnd),
         Command::DeleteNextWord => delete_word(hwnd, WordDeleteDirection::Next),
         Command::DeletePreviousWord => delete_word(hwnd, WordDeleteDirection::Previous),
+        Command::GoToLine => go_to_line(hwnd),
+        Command::InsertDateTime => insert_date_time(hwnd),
+        Command::ZoomIn => change_zoom(hwnd, ZoomLevel::zoom_in),
+        Command::ZoomOut => change_zoom(hwnd, ZoomLevel::zoom_out),
+        Command::RestoreDefaultZoom => change_zoom(hwnd, ZoomLevel::restore_default),
+        Command::ToggleWordWrap => toggle_word_wrap(hwnd),
+        Command::ClearRecentFiles => clear_recent_files(hwnd),
         Command::About => dialogs::show_about(hwnd),
     }
 }
@@ -1615,6 +2116,8 @@ fn handle_command(hwnd: HWND, command: Command) {
 enum WindowCommand {
     EditChanged(HWND),
     Command(Command),
+    /// An Open Recent entry, by its index in the history.
+    OpenRecent(usize),
     Unhandled,
 }
 
@@ -1632,6 +2135,9 @@ fn classify_command_message(wparam: WPARAM, lparam: LPARAM) -> WindowCommand {
         if let Some(command) = Command::from_id(id) {
             return WindowCommand::Command(command);
         }
+        if let Some(index) = recent::recent_index_from_id(id) {
+            return WindowCommand::OpenRecent(index);
+        }
     }
     WindowCommand::Unhandled
 }
@@ -1644,6 +2150,10 @@ fn handle_command_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) 
         }
         WindowCommand::Command(command) => {
             handle_command(hwnd, command);
+            LRESULT(0)
+        }
+        WindowCommand::OpenRecent(index) => {
+            open_recent(hwnd, index);
             LRESULT(0)
         }
         WindowCommand::Unhandled => {
@@ -1691,6 +2201,17 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
                 let _ = unsafe { SetFocus(edit_hwnd) };
             }
             LRESULT(0)
+        }
+        WM_MOUSEWHEEL => {
+            if let Some(delta) = ctrl_wheel_delta(wparam) {
+                apply_wheel_zoom(hwnd, delta);
+                LRESULT(0)
+            } else {
+                reset_wheel_remainder(hwnd);
+                // SAFETY: `hwnd` is the live window receiving this message; without Ctrl the
+                // wheel keeps its default handling (propagation/scrolling).
+                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+            }
         }
         WM_COMMAND => handle_command_message(hwnd, msg, wparam, lparam),
         WM_NOTIFY if lparam.0 != 0 => {
@@ -1775,8 +2296,9 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_edit_change, classify_command_message, edit_styles_are_exclusive, new_tab_bar_layout,
-        word_delete_range, WindowCommand, WordDeleteDirection, EDIT_CONTROL_ID, NEW_TAB_BUTTON_ID,
+        apply_edit_change, classify_command_message, ctrl_wheel_delta, edit_styles_are_exclusive,
+        new_tab_bar_layout, word_delete_range, WindowCommand, WordDeleteDirection, EDIT_CONTROL_ID,
+        NEW_TAB_BUTTON_ID,
     };
     use crate::app::AppState;
     use crate::document::Document;
@@ -1911,6 +2433,20 @@ mod tests {
             classify_command_message(WPARAM(9999), LPARAM(0)),
             WindowCommand::Unhandled
         );
+    }
+
+    #[test]
+    fn ctrl_wheel_wparam_identifies_ctrl_and_signed_delta() {
+        const CTRL: usize = 0x0008;
+        let wheel_param = |ctrl: bool, delta: i16| {
+            let flags = if ctrl { CTRL } else { 0 };
+            WPARAM(flags | ((delta as u16 as usize) << 16))
+        };
+        assert_eq!(ctrl_wheel_delta(wheel_param(true, 120)), Some(120));
+        assert_eq!(ctrl_wheel_delta(wheel_param(true, -120)), Some(-120));
+        assert_eq!(ctrl_wheel_delta(wheel_param(true, 30)), Some(30));
+        assert_eq!(ctrl_wheel_delta(wheel_param(false, 120)), None);
+        assert_eq!(ctrl_wheel_delta(WPARAM(0)), None);
     }
 
     #[test]

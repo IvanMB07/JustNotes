@@ -6,18 +6,24 @@ use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
 
 use windows::core::{w, PCWSTR, PWSTR};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::Dialogs::{
     CommDlgExtendedError, GetOpenFileNameW, GetSaveFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST,
     OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
     OPEN_FILENAME_FLAGS,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    MessageBoxW, IDNO, IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION,
-    MB_OK, MB_YESNO, MB_YESNOCANCEL, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE,
+    DialogBoxIndirectParamW, EndDialog, GetDlgItemTextW, GetWindowLongPtrW, MessageBoxW,
+    SetDlgItemTextW, SetWindowLongPtrW, DLGTEMPLATE, IDCANCEL, IDNO, IDOK, IDYES, MB_DEFBUTTON2,
+    MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_YESNO, MB_YESNOCANCEL,
+    MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, WINDOW_LONG_PTR_INDEX, WM_COMMAND, WM_INITDIALOG,
 };
 
 use crate::app::SaveChoice;
+use crate::dialog_template::{
+    build_dialog_template, dialog_user_data_offset, DialogItem, DialogSpec, ItemClass, DS_SETFONT,
+};
 use crate::win32::to_wide_null;
 
 const APP_TITLE: PCWSTR = w!("JustNotes");
@@ -178,6 +184,242 @@ fn choose_file(owner: HWND, save: bool) -> Result<Option<PathBuf>, String> {
     }
     let path = PathBuf::from(OsString::from_wide(&buffer[..length]));
     Ok(Some(path))
+}
+
+// Win32 style values for the Go to Line dialog (from the Windows SDK headers).
+const DLG_WS_POPUP: u32 = 0x8000_0000;
+const DLG_WS_CHILD: u32 = 0x4000_0000;
+const DLG_WS_VISIBLE: u32 = 0x1000_0000;
+const DLG_WS_CAPTION: u32 = 0x00C0_0000;
+const DLG_WS_SYSMENU: u32 = 0x0008_0000;
+const DLG_WS_BORDER: u32 = 0x0080_0000;
+const DLG_WS_TABSTOP: u32 = 0x0001_0000;
+const DLG_DS_MODALFRAME: u32 = 0x0080;
+const DLG_DS_CENTER: u32 = 0x0800;
+const DLG_ES_AUTOHSCROLL: u32 = 0x0080;
+const DLG_BS_DEFPUSHBUTTON: u32 = 0x0001;
+/// Control id of the line number edit field. OK and Cancel use IDOK and IDCANCEL.
+const GO_TO_LINE_EDIT_ID: u16 = 100;
+/// Enough for any realistic line number; longer input is cut and then rejected as out of range.
+const GO_TO_LINE_TEXT_CAPACITY: usize = 64;
+const GO_TO_LINE_TITLE: &str = "Go to Line";
+
+/// Shared between the caller and the dialog procedure for one modal prompt.
+struct LinePromptState {
+    /// Null-terminated text shown in the edit field when the dialog opens.
+    initial: Vec<u16>,
+    /// The text the user confirmed with OK; `None` when cancelled.
+    result: Option<String>,
+}
+
+/// Ask whether to remove a Recent Files entry whose file can no longer be found.
+/// Returns `true` only for Yes.
+pub fn confirm_remove_recent(owner: HWND, path: &str) -> bool {
+    let text = to_wide_null(&format!(
+        "\"{path}\" could not be found.\n\nRemove it from Recent Files?"
+    ));
+    let style = MESSAGEBOX_STYLE(MB_YESNO.0 | MB_ICONQUESTION.0);
+    // SAFETY: `owner` is the live main window; `text` is a live null-terminated UTF-16 buffer
+    // and `APP_TITLE` is a static literal. MessageBoxW does not retain the pointers.
+    let result = unsafe { MessageBoxW(owner, PCWSTR(text.as_ptr()), APP_TITLE, style) };
+    result == IDYES
+}
+
+/// Show the modal Go to Line prompt. Returns the confirmed text, or `None` when cancelled or
+/// when the dialog cannot be shown (after reporting the failure).
+pub fn prompt_line_number(owner: HWND, total_lines: usize, initial: &str) -> Option<String> {
+    let words = build_dialog_template(&go_to_line_spec(total_lines));
+    let template = pack_template_words(&words);
+    let mut state = LinePromptState {
+        initial: to_wide_null(initial),
+        result: None,
+    };
+
+    // SAFETY: A null module name requests the current executable module, which stays valid for
+    // the process lifetime and is not owned by this function.
+    let hinstance: HINSTANCE = match unsafe { GetModuleHandleW(None) } {
+        Ok(module) => module.into(),
+        Err(error) => {
+            show_error(
+                owner,
+                &format!("Could not open the Go to Line dialog: {error}"),
+            );
+            return None;
+        }
+    };
+    // SAFETY: `template` holds a complete DLGTEMPLATE in 4-byte aligned memory that lives until
+    // this modal call returns. `state` also lives until then, and the dialog procedure reaches
+    // it only through the init parameter. `owner` is the live main window or null.
+    let outcome = unsafe {
+        DialogBoxIndirectParamW(
+            hinstance,
+            template.as_ptr().cast::<DLGTEMPLATE>(),
+            owner,
+            Some(line_prompt_proc),
+            LPARAM(&mut state as *mut LinePromptState as isize),
+        )
+    };
+    if outcome == -1 {
+        show_error(owner, "Could not open the Go to Line dialog.");
+        return None;
+    }
+    state.result
+}
+
+fn go_to_line_spec(total_lines: usize) -> DialogSpec {
+    let edit_style = DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_BORDER | DLG_WS_TABSTOP;
+    DialogSpec {
+        style: DLG_WS_POPUP
+            | DLG_WS_CAPTION
+            | DLG_WS_SYSMENU
+            | DLG_DS_MODALFRAME
+            | DLG_DS_CENTER
+            | DS_SETFONT,
+        ex_style: 0,
+        x: 0,
+        y: 0,
+        cx: 190,
+        cy: 62,
+        title: GO_TO_LINE_TITLE.to_string(),
+        font_size: 8,
+        font_name: "MS Shell Dlg".to_string(),
+        items: vec![
+            DialogItem {
+                style: DLG_WS_CHILD | DLG_WS_VISIBLE,
+                ex_style: 0,
+                x: 7,
+                y: 8,
+                cx: 176,
+                cy: 10,
+                id: u16::MAX,
+                class: ItemClass::Static,
+                title: format!("Line number (1 to {total_lines}):"),
+            },
+            DialogItem {
+                style: edit_style | DLG_ES_AUTOHSCROLL,
+                ex_style: 0,
+                x: 7,
+                y: 22,
+                cx: 176,
+                cy: 14,
+                id: GO_TO_LINE_EDIT_ID,
+                class: ItemClass::Edit,
+                title: String::new(),
+            },
+            DialogItem {
+                style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP | DLG_BS_DEFPUSHBUTTON,
+                ex_style: 0,
+                x: 80,
+                y: 44,
+                cx: 50,
+                cy: 14,
+                id: IDOK.0 as u16,
+                class: ItemClass::Button,
+                title: "OK".to_string(),
+            },
+            DialogItem {
+                style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP,
+                ex_style: 0,
+                x: 134,
+                y: 44,
+                cx: 50,
+                cy: 14,
+                id: IDCANCEL.0 as u16,
+                class: ItemClass::Button,
+                title: "Cancel".to_string(),
+            },
+        ],
+    }
+}
+
+/// Pack 16-bit template words into 32-bit units so the buffer is 4-byte aligned.
+/// Words are stored low first, which matches the in-memory layout of little-endian Windows
+/// on x64 that DLGTEMPLATE expects.
+fn pack_template_words(words: &[u16]) -> Vec<u32> {
+    words
+        .chunks(2)
+        .map(|pair| {
+            let low = u32::from(pair[0]);
+            let high = pair.get(1).copied().map_or(0, u32::from);
+            low | (high << 16)
+        })
+        .collect()
+}
+
+/// Dialog procedure for the Go to Line prompt.
+///
+/// # Safety
+/// Called by the system only while `prompt_line_number` runs `DialogBoxIndirectParamW`, which
+/// is the sole caller and keeps the state alive for that call.
+unsafe extern "system" fn line_prompt_proc(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> isize {
+    match message {
+        WM_INITDIALOG => {
+            // SAFETY: `lparam` is the `&mut LinePromptState` from `prompt_line_number`, alive for
+            // this modal call. Storing it in the dialog's user data lets later messages find it.
+            // A failure leaves the slot unset, and the OK path then reports no result.
+            let _ = unsafe {
+                SetWindowLongPtrW(
+                    hwnd,
+                    WINDOW_LONG_PTR_INDEX(dialog_user_data_offset() as i32),
+                    lparam.0,
+                )
+            };
+            // SAFETY: same state pointer as above; `initial` is null-terminated and owned by it.
+            if let Some(state) = unsafe { (lparam.0 as *const LinePromptState).as_ref() } {
+                // SAFETY: `hwnd` is the dialog being initialized and `initial` stays alive.
+                // A failure here only leaves the field empty.
+                let _ = unsafe {
+                    SetDlgItemTextW(
+                        hwnd,
+                        i32::from(GO_TO_LINE_EDIT_ID),
+                        PCWSTR(state.initial.as_ptr()),
+                    )
+                };
+            }
+            1
+        }
+        WM_COMMAND => {
+            // The control id is the low word of wParam; the notification code is the high word.
+            let id = (wparam.0 & 0xFFFF) as i32;
+            if id == IDOK.0 {
+                // SAFETY: the user data holds the state pointer stored in WM_INITDIALOG, or 0.
+                let raw = unsafe {
+                    GetWindowLongPtrW(
+                        hwnd,
+                        WINDOW_LONG_PTR_INDEX(dialog_user_data_offset() as i32),
+                    )
+                } as *mut LinePromptState;
+                // SAFETY: a non-null pointer refers to the live state for this modal call, and
+                // nothing else accesses it while the dialog procedure runs on this thread.
+                if let Some(state) = unsafe { raw.as_mut() } {
+                    let mut buffer = [0u16; GO_TO_LINE_TEXT_CAPACITY];
+                    // SAFETY: `buffer` is live and GetDlgItemTextW writes at most its length,
+                    // including the terminator. A failure yields an empty result.
+                    let copied = unsafe {
+                        GetDlgItemTextW(hwnd, i32::from(GO_TO_LINE_EDIT_ID), &mut buffer[..])
+                    } as usize;
+                    state.result = Some(String::from_utf16_lossy(
+                        &buffer[..copied.min(buffer.len())],
+                    ));
+                }
+                // SAFETY: `hwnd` is the dialog that is running. EndDialog only marks it to close.
+                let _ = unsafe { EndDialog(hwnd, 1) };
+                1
+            } else if id == IDCANCEL.0 {
+                // SAFETY: as above.
+                let _ = unsafe { EndDialog(hwnd, 0) };
+                1
+            } else {
+                0
+            }
+        }
+        _ => 0,
+    }
 }
 
 #[cfg(test)]
