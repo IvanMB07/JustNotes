@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::ptr::null_mut;
 
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateFontIndirectW, DeleteDC, DeleteObject, GetTextFaceW,
-    SelectObject, DEFAULT_CHARSET, FW_BOLD, HDC, HFONT, HGDIOBJ, LOGFONTW, OUT_TT_PRECIS,
+    CreateCompatibleDC, CreateFontIndirectW, DeleteDC, DeleteObject, GetTextFaceW, SelectObject,
+    DEFAULT_CHARSET, FW_BOLD, HDC, HFONT, HGDIOBJ, LOGFONTW, OUT_TT_PRECIS,
 };
 
 use crate::font::EditorFont;
@@ -25,11 +25,7 @@ impl ZoomFonts {
 
     /// Returns null only for the native EDIT font at 100%. All created fonts are owned by this
     /// cache and remain alive until the editor controls have been destroyed.
-    pub fn font_for(
-        &mut self,
-        percent: u16,
-        profile: Option<EditorFont>,
-    ) -> Result<HFONT, String> {
+    pub fn font_for(&mut self, percent: u16, profile: Option<EditorFont>) -> Result<HFONT, String> {
         if percent == DEFAULT_ZOOM && profile.is_none() {
             return Ok(HFONT(null_mut()));
         }
@@ -67,7 +63,9 @@ impl ZoomFonts {
                 // SAFETY: fallback is fully initialized and lives through this synchronous call.
                 font = unsafe { CreateFontIndirectW(&fallback) };
                 if font.0.is_null() {
-                    return Err(format!("failed to create fallback editor font at {percent}%"));
+                    return Err(format!(
+                        "failed to create fallback editor font at {percent}%"
+                    ));
                 }
             }
         }
@@ -114,7 +112,11 @@ fn custom_logfont(font: EditorFont) -> LOGFONTW {
         lfOutPrecision: OUT_TT_PRECIS,
         ..LOGFONTW::default()
     };
-    for (slot, unit) in logfont.lfFaceName.iter_mut().zip(font.family().encode_utf16()) {
+    for (slot, unit) in logfont
+        .lfFaceName
+        .iter_mut()
+        .zip(font.family().encode_utf16())
+    {
         *slot = unit;
     }
     logfont
@@ -195,8 +197,12 @@ mod tests {
     #[test]
     fn different_profiles_have_separate_cached_handles() {
         let mut fonts = ZoomFonts::new();
-        let first = fonts.font_for(100, Some(EditorFont::new("Consolas", 12).unwrap())).unwrap();
-        let second = fonts.font_for(100, Some(EditorFont::new("Arial", 12).unwrap())).unwrap();
+        let first = fonts
+            .font_for(100, Some(EditorFont::new("Consolas", 12).unwrap()))
+            .unwrap();
+        let second = fonts
+            .font_for(100, Some(EditorFont::new("Arial", 12).unwrap()))
+            .unwrap();
         assert_ne!(first.0, second.0);
     }
 }
