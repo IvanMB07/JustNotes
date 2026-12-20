@@ -574,6 +574,28 @@ fn caption_buttons_width(hwnd: HWND) -> i32 {
     }
 }
 
+fn maximized_caption_hit(
+    point_x: i32,
+    point_y: i32,
+    window: &RECT,
+    buttons_width: i32,
+    button_height: i32,
+) -> Option<LRESULT> {
+    if point_y < window.top
+        || point_y >= window.top + button_height
+        || point_x < window.right - buttons_width
+    {
+        return None;
+    }
+    let button_width = (buttons_width / 3).max(1);
+    let index = ((point_x - (window.right - buttons_width)) / button_width).min(2);
+    Some(LRESULT(match index {
+        0 => 8,  // HTMINBUTTON
+        1 => 9,  // HTMAXBUTTON
+        _ => 20, // HTCLOSE
+    }))
+}
+
 /// Extend the DWM frame over the tab-bar height so the native caption buttons are rendered
 /// above the top-right of the client area instead of in a separate title-bar strip.
 fn extend_caption_frame(hwnd: HWND) {
@@ -2845,6 +2867,24 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             if handled {
                 return dwm_result;
             }
+            if unsafe { IsZoomed(hwnd) }.as_bool() {
+                let mut window = RECT::default();
+                // SAFETY: `hwnd` is the live top-level window and `window` is writable.
+                let _ = unsafe {
+                    windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut window)
+                };
+                let point_x = (lparam.0 & 0xFFFF) as i16 as i32;
+                let point_y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                if let Some(hit) = maximized_caption_hit(
+                    point_x,
+                    point_y,
+                    &window,
+                    caption_buttons_width(hwnd),
+                    dpi_scale(hwnd, top_bar::TAB_BAR_HEIGHT),
+                ) {
+                    return hit;
+                }
+            }
             // SAFETY: `hwnd` is the live window receiving this message; the default procedure
             // classifies the remaining points (borders, caption, client area).
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
@@ -3075,18 +3115,42 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
 mod tests {
     use super::{
         apply_edit_change, classify_command_message, ctrl_wheel_delta, edit_styles_are_exclusive,
-        scale_for_dpi, word_delete_range, WindowCommand, WordDeleteDirection, EDIT_CONTROL_ID,
+        maximized_caption_hit, scale_for_dpi, word_delete_range, WindowCommand,
+        WordDeleteDirection, EDIT_CONTROL_ID,
     };
     use crate::app::AppState;
     use crate::document::Document;
     use crate::menu::Command;
     use crate::tabs::TabsState;
     use std::path::PathBuf;
-    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::Foundation::{LPARAM, RECT, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::EN_CHANGE;
 
     fn units(text: &str) -> Vec<u16> {
         text.encode_utf16().collect()
+    }
+
+    #[test]
+    fn maximized_caption_hit_maps_the_three_buttons() {
+        let window = RECT {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
+        assert_eq!(
+            maximized_caption_hit(1785, 10, &window, 138, 38).map(|hit| hit.0),
+            Some(8)
+        );
+        assert_eq!(
+            maximized_caption_hit(1831, 10, &window, 138, 38).map(|hit| hit.0),
+            Some(9)
+        );
+        assert_eq!(
+            maximized_caption_hit(1900, 10, &window, 138, 38).map(|hit| hit.0),
+            Some(20)
+        );
+        assert!(maximized_caption_hit(1700, 10, &window, 138, 38).is_none());
     }
 
     fn fake_hwnd(id: usize) -> windows::Win32::Foundation::HWND {
