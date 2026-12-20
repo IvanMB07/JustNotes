@@ -750,7 +750,8 @@ unsafe extern "system" fn settings_prompt_proc(
                     &state.initial.default_zoom.percent().to_string(),
                 );
                 set_dialog_checked(hwnd, SETTINGS_LANGUAGE_EN_ID, state.initial.language == Language::English);
-                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_ES_ID, state.initial.language == Language::Spanish);\n                set_font_preview(hwnd, state);
+                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_ES_ID, state.initial.language == Language::Spanish);
+                set_font_preview(hwnd, state);
             }
             1
         }
