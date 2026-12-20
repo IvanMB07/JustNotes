@@ -437,11 +437,11 @@ unsafe extern "system" fn edit_subclass_proc(
     // SAFETY: `hwnd` is the live EDIT control Windows passed to this subclass; comctl32 owns
     // the chain and DefSubclassProc forwards the unchanged parameters to the next procedure.
     let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
-    if matches!(msg, WM_KEYDOWN | WM_KEYUP | WM_LBUTTONUP | WM_SETFOCUS) && uid == EDIT_SUBCLASS_ID
+    if matches!(msg, WM_KEYDOWN | WM_KEYUP | WM_LBUTTONUP | WM_SETFOCUS)
+        && uid == EDIT_SUBCLASS_ID
+        && refdata != 0
     {
-        if refdata != 0 {
-            refresh_status_bar(HWND(refdata as *mut c_void));
-        }
+        refresh_status_bar(HWND(refdata as *mut c_void));
     }
     result
 }
