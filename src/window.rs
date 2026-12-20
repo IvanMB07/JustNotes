@@ -2408,6 +2408,8 @@ fn open_settings(hwnd: HWND) {
         return;
     };
     find_bar.set_language(updated.language);
+    refresh_tab_items(hwnd);
+    refresh_title(hwnd);
     let menu_bar = unsafe { GetMenu(hwnd) };
     if !menu_bar.0.is_null() {
         if let Err(error) = menu::apply_language(menu_bar, updated.language) {
