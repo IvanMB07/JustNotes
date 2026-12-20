@@ -137,9 +137,18 @@ fn show_info(owner: HWND, caption: PCWSTR, message: &str) {
     }
 }
 
+/// Build the unsaved-changes prompt in the selected application language.
+fn save_changes_prompt(document_name: &str, language: Language) -> String {
+    format!(
+        "{} \"{document_name}\" {}",
+        i18n::text(language, Text::SaveChanges),
+        i18n::text(language, Text::SaveChangesBeforeContinue)
+    )
+}
+
 /// Ask whether unsaved changes should be saved, discarded, or kept.
-pub fn ask_save_changes(owner: HWND, document_name: &str) -> SaveChoice {
-    let message = format!("Save changes to \"{document_name}\" before continuing?");
+pub fn ask_save_changes(owner: HWND, document_name: &str, language: Language) -> SaveChoice {
+    let message = save_changes_prompt(document_name, language);
     let text = to_wide_null(&message);
     let style = MESSAGEBOX_STYLE(MB_YESNOCANCEL.0 | MB_ICONQUESTION.0);
     // SAFETY: `owner` is the live main window; `text` is a live null-terminated UTF-16 buffer
@@ -150,9 +159,11 @@ pub fn ask_save_changes(owner: HWND, document_name: &str) -> SaveChoice {
 
 /// Ask before normalizing mixed line breaks to `eol_label` on save. The default button is No.
 /// Returns `true` only when the user confirms.
-pub fn confirm_eol_normalization(owner: HWND, eol_label: &str) -> bool {
+pub fn confirm_eol_normalization(owner: HWND, eol_label: &str, language: Language) -> bool {
     let message = format!(
-        "This document has mixed line endings. Saving will convert all of them to {eol_label}. Continue?"
+        "{} {eol_label}. {}",
+        i18n::text(language, Text::ConfirmMixedLineEndings),
+        i18n::text(language, Text::Continue)
     );
     let text = to_wide_null(&message);
     let style = MESSAGEBOX_STYLE(MB_YESNO.0 | MB_ICONQUESTION.0 | MB_DEFBUTTON2.0);
@@ -924,9 +935,22 @@ fn is_dialog_checked(hwnd: HWND, id: u16) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{eol_confirmation_from_result, save_choice_from_result};
+    use super::{eol_confirmation_from_result, save_changes_prompt, save_choice_from_result};
+    use crate::settings::Language;
     use crate::app::SaveChoice;
     use windows::Win32::UI::WindowsAndMessaging::{IDCANCEL, IDNO, IDYES, MESSAGEBOX_RESULT};
+
+    #[test]
+    fn save_changes_prompt_uses_the_selected_language_and_document_name() {
+        assert_eq!(
+            save_changes_prompt("Sin título", Language::Spanish),
+            "¿Guardar los cambios de \"Sin título\" antes de continuar?"
+        );
+        assert_eq!(
+            save_changes_prompt("notes.txt", Language::English),
+            "Save changes to \"notes.txt\" before continuing?"
+        );
+    }
 
     #[test]
     fn eol_confirmation_requires_an_explicit_yes() {

@@ -2,6 +2,7 @@
 
 use crate::document::Document;
 use crate::document::DocumentId;
+use crate::settings::Language;
 use std::path::Path;
 
 /// User decision for a document with unsaved changes.
@@ -239,9 +240,9 @@ impl AppState {
     }
 
     /// Display title for the active document, or a fallback application title.
-    pub fn window_title(&self) -> String {
+    pub fn window_title(&self, language: Language) -> String {
         self.active_document()
-            .map(Document::window_title)
+            .map(|document| document.window_title(language))
             .unwrap_or_else(|| "JustNotes".to_string())
     }
 }
@@ -712,20 +713,21 @@ mod tests {
     fn window_title_tracks_active_document_state() {
         let mut state = AppState::new();
         state.new_document();
-        assert_eq!(state.window_title(), "Untitled - JustNotes");
+        assert_eq!(state.window_title(Language::English), "Untitled - JustNotes");
+        assert_eq!(state.window_title(Language::Spanish), "Sin título - JustNotes");
 
         state
             .active_document_mut()
             .expect("active document")
             .set_modified(true);
-        assert_eq!(state.window_title(), "*Untitled - JustNotes");
+        assert_eq!(state.window_title(Language::English), "*Untitled - JustNotes");
 
         state.replace_active_document(Document::from_loaded(
             PathBuf::from(r"C:\notes\document.txt"),
             "text".to_string(),
             crate::document::Encoding::Utf8,
         ));
-        assert_eq!(state.window_title(), "document.txt - JustNotes");
+        assert_eq!(state.window_title(Language::English), "document.txt - JustNotes");
     }
 
     #[test]
