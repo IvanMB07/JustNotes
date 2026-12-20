@@ -5,20 +5,68 @@ use crate::settings::Language;
 /// Stable identifiers for every application-owned UI string.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Text {
-    MenuFile, MenuEdit, MenuView, MenuHelp,
-    NewTab, Open, OpenRecent, Save, SaveAs, CloseTab, Settings, Exit,
-    Undo, Redo, Cut, Copy, Paste, SelectAll, GoToLine, InsertDateTime,
-    Find, FindNext, FindPrevious, Replace,
-    Zoom, ZoomIn, ZoomOut, RestoreDefaultZoom, CurrentZoom,
-    WordWrap, Font, RestoreDefaultFont, About,
-    ClearRecentFiles, NoRecentFiles,
-    FindPlaceholder, ReplacePlaceholder, ReplaceButton, ReplaceAllButton,
-    MatchCase, WrapAround, NotFound, ReplacedCount,
-    GoToLineTitle, GoToLinePrompt, Cancel, Ok,
-    SettingsTitle, WordWrapNewDocuments, ZoomNewDocuments, FontNewDocuments,
-    SystemDefault, ChooseFont, ApplicationLanguage, SystemFont,
-    AboutMessage, SaveChanges, ConfirmMixedLineEndings, Continue,
-    RemoveRecentFile, CannotReadDateTime, InvalidZoom,
+    MenuFile,
+    MenuEdit,
+    MenuView,
+    MenuHelp,
+    NewTab,
+    Open,
+    OpenRecent,
+    Save,
+    SaveAs,
+    CloseTab,
+    Settings,
+    Exit,
+    Undo,
+    Redo,
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+    GoToLine,
+    InsertDateTime,
+    Find,
+    FindNext,
+    FindPrevious,
+    Replace,
+    Zoom,
+    ZoomIn,
+    ZoomOut,
+    RestoreDefaultZoom,
+    CurrentZoom,
+    WordWrap,
+    Font,
+    RestoreDefaultFont,
+    About,
+    ClearRecentFiles,
+    NoRecentFiles,
+    FindPlaceholder,
+    ReplacePlaceholder,
+    ReplaceButton,
+    ReplaceAllButton,
+    MatchCase,
+    WrapAround,
+    NotFound,
+    ReplacedCount,
+    GoToLineTitle,
+    GoToLinePrompt,
+    Cancel,
+    Ok,
+    SettingsTitle,
+    WordWrapNewDocuments,
+    ZoomNewDocuments,
+    FontNewDocuments,
+    SystemDefault,
+    ChooseFont,
+    ApplicationLanguage,
+    SystemFont,
+    AboutMessage,
+    SaveChanges,
+    ConfirmMixedLineEndings,
+    Continue,
+    RemoveRecentFile,
+    CannotReadDateTime,
+    InvalidZoom,
     Untitled,
 }
 
@@ -139,16 +187,28 @@ pub const fn text(language: Language, key: Text) -> &'static str {
         (Language::Spanish, Text::AboutMessage) => "Un editor de texto nativo de Windows, ligero.",
         (Language::English, Text::SaveChanges) => "Save changes to",
         (Language::Spanish, Text::SaveChanges) => "¿Guardar los cambios de",
-        (Language::English, Text::ConfirmMixedLineEndings) => "This document has mixed line endings. Saving will convert all of them to",
-        (Language::Spanish, Text::ConfirmMixedLineEndings) => "Este documento tiene distintos finales de línea. Al guardar se convertirán todos a",
+        (Language::English, Text::ConfirmMixedLineEndings) => {
+            "This document has mixed line endings. Saving will convert all of them to"
+        }
+        (Language::Spanish, Text::ConfirmMixedLineEndings) => {
+            "Este documento tiene distintos finales de línea. Al guardar se convertirán todos a"
+        }
         (Language::English, Text::Continue) => "Continue?",
         (Language::Spanish, Text::Continue) => "¿Continuar?",
-        (Language::English, Text::RemoveRecentFile) => "could not be found. Remove it from Recent Files?",
-        (Language::Spanish, Text::RemoveRecentFile) => "no se encuentra. ¿Quieres quitarlo de los archivos recientes?",
+        (Language::English, Text::RemoveRecentFile) => {
+            "could not be found. Remove it from Recent Files?"
+        }
+        (Language::Spanish, Text::RemoveRecentFile) => {
+            "no se encuentra. ¿Quieres quitarlo de los archivos recientes?"
+        }
         (Language::English, Text::CannotReadDateTime) => "Could not read the system date and time.",
-        (Language::Spanish, Text::CannotReadDateTime) => "No se pudo leer la fecha y hora del sistema.",
+        (Language::Spanish, Text::CannotReadDateTime) => {
+            "No se pudo leer la fecha y hora del sistema."
+        }
         (Language::English, Text::InvalidZoom) => "Enter a zoom from 50 to 300 percent.",
-        (Language::Spanish, Text::InvalidZoom) => "Introduce un zoom entre el 50 y el 300 por ciento.",
+        (Language::Spanish, Text::InvalidZoom) => {
+            "Introduce un zoom entre el 50 y el 300 por ciento."
+        }
         (Language::English, Text::Untitled) => "Untitled",
         (Language::Spanish, Text::Untitled) => "Sin título",
     }
@@ -161,31 +221,88 @@ mod tests {
 
     #[test]
     fn translations_differ_for_core_navigation_and_actions() {
-        for key in [Text::MenuFile, Text::Open, Text::Save, Text::GoToLine, Text::Find, Text::SettingsTitle] {
-            assert_ne!(text(Language::English, key), text(Language::Spanish, key), "{key:?}");
+        for key in [
+            Text::MenuFile,
+            Text::Open,
+            Text::Save,
+            Text::GoToLine,
+            Text::Find,
+            Text::SettingsTitle,
+        ] {
+            assert_ne!(
+                text(Language::English, key),
+                text(Language::Spanish, key),
+                "{key:?}"
+            );
         }
     }
 
     #[test]
     fn both_languages_have_non_empty_values_for_every_key() {
         let keys = [
-            Text::MenuFile, Text::MenuEdit, Text::MenuView, Text::MenuHelp,
-            Text::NewTab, Text::Open, Text::OpenRecent, Text::Save, Text::SaveAs,
-            Text::CloseTab, Text::Settings, Text::Exit, Text::Undo, Text::Redo,
-            Text::Cut, Text::Copy, Text::Paste, Text::SelectAll, Text::GoToLine,
-            Text::InsertDateTime, Text::Find, Text::FindNext, Text::FindPrevious,
-            Text::Replace, Text::Zoom, Text::ZoomIn, Text::ZoomOut,
-            Text::RestoreDefaultZoom, Text::CurrentZoom, Text::WordWrap, Text::Font,
-            Text::RestoreDefaultFont, Text::About, Text::ClearRecentFiles,
-            Text::NoRecentFiles, Text::FindPlaceholder, Text::ReplacePlaceholder,
-            Text::ReplaceButton, Text::ReplaceAllButton, Text::MatchCase, Text::WrapAround,
-            Text::NotFound, Text::ReplacedCount, Text::GoToLineTitle, Text::GoToLinePrompt,
-            Text::Cancel, Text::Ok, Text::SettingsTitle, Text::WordWrapNewDocuments,
-            Text::ZoomNewDocuments, Text::FontNewDocuments, Text::SystemDefault,
-            Text::ChooseFont, Text::ApplicationLanguage, Text::SystemFont,
-            Text::AboutMessage, Text::SaveChanges, Text::ConfirmMixedLineEndings,
-            Text::Continue, Text::RemoveRecentFile, Text::CannotReadDateTime,
-            Text::InvalidZoom, Text::Untitled,
+            Text::MenuFile,
+            Text::MenuEdit,
+            Text::MenuView,
+            Text::MenuHelp,
+            Text::NewTab,
+            Text::Open,
+            Text::OpenRecent,
+            Text::Save,
+            Text::SaveAs,
+            Text::CloseTab,
+            Text::Settings,
+            Text::Exit,
+            Text::Undo,
+            Text::Redo,
+            Text::Cut,
+            Text::Copy,
+            Text::Paste,
+            Text::SelectAll,
+            Text::GoToLine,
+            Text::InsertDateTime,
+            Text::Find,
+            Text::FindNext,
+            Text::FindPrevious,
+            Text::Replace,
+            Text::Zoom,
+            Text::ZoomIn,
+            Text::ZoomOut,
+            Text::RestoreDefaultZoom,
+            Text::CurrentZoom,
+            Text::WordWrap,
+            Text::Font,
+            Text::RestoreDefaultFont,
+            Text::About,
+            Text::ClearRecentFiles,
+            Text::NoRecentFiles,
+            Text::FindPlaceholder,
+            Text::ReplacePlaceholder,
+            Text::ReplaceButton,
+            Text::ReplaceAllButton,
+            Text::MatchCase,
+            Text::WrapAround,
+            Text::NotFound,
+            Text::ReplacedCount,
+            Text::GoToLineTitle,
+            Text::GoToLinePrompt,
+            Text::Cancel,
+            Text::Ok,
+            Text::SettingsTitle,
+            Text::WordWrapNewDocuments,
+            Text::ZoomNewDocuments,
+            Text::FontNewDocuments,
+            Text::SystemDefault,
+            Text::ChooseFont,
+            Text::ApplicationLanguage,
+            Text::SystemFont,
+            Text::AboutMessage,
+            Text::SaveChanges,
+            Text::ConfirmMixedLineEndings,
+            Text::Continue,
+            Text::RemoveRecentFile,
+            Text::CannotReadDateTime,
+            Text::InvalidZoom,
+            Text::Untitled,
         ];
         for key in keys {
             assert!(!text(Language::English, key).is_empty(), "English {key:?}");
