@@ -8,7 +8,8 @@ use windows::Win32::Foundation::{
     GetLastError, SetLastError, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WIN32_ERROR, WPARAM,
 };
 use windows::Win32::Graphics::Dwm::{
-    DwmExtendFrameIntoClientArea, DwmGetWindowAttribute, DWMWA_CAPTION_BUTTON_BOUNDS,
+    DwmDefWindowProc, DwmExtendFrameIntoClientArea, DwmGetWindowAttribute,
+    DWMWA_CAPTION_BUTTON_BOUNDS,
 };
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, EndPaint, GetDC, GetStockObject, GetTextMetricsW, ReleaseDC, SelectObject,
@@ -34,9 +35,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SWP_NOZORDER, SW_HIDE, SW_SHOWNORMAL, TPM_LEFTALIGN, TPM_TOPALIGN, WINDOW_EX_STYLE,
     WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_CUT,
     WM_DESTROY, WM_DPICHANGED, WM_GETFONT, WM_GETTEXT, WM_GETTEXTLENGTH, WM_KEYDOWN, WM_KEYUP,
-    WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCDESTROY, WM_PAINT, WM_PASTE, WM_SETFOCUS,
-    WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_SYSCHAR, WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD,
-    WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
+    WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_PAINT, WM_PASTE,
+    WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_SYSCHAR, WM_UNDO, WNDCLASSEXW,
+    WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
 };
 
 use crate::app::{confirm_modified_document, AppState};
@@ -2807,6 +2808,21 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             }
             // SAFETY: `hwnd` is the live window receiving this message; if the class brush is
             // unexpectedly unavailable, let the default procedure provide fallback colors.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        WM_NCHITTEST => {
+            // The frame is extended into the client area, so DWM draws the native minimize,
+            // maximize and close buttons over the tab row and hit-tests them. DWM only does
+            // that when it sees this message first; otherwise every click on the buttons is
+            // reported as client area and the buttons never act.
+            let mut dwm_result = LRESULT(0);
+            // SAFETY: `hwnd`, `wparam` and `lparam` are the values this message was delivered
+            // with, and `dwm_result` is a writable LRESULT that DWM fills only when it returns TRUE.
+            if unsafe { DwmDefWindowProc(hwnd, msg, wparam, lparam, &mut dwm_result) }.as_bool() {
+                return dwm_result;
+            }
+            // SAFETY: `hwnd` is the live window receiving this message; the default procedure
+            // classifies the remaining points (borders, caption, client area).
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         WM_NCCALCSIZE => {
