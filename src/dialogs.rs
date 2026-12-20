@@ -117,7 +117,7 @@ pub fn show_error(owner: HWND, message: &str) {
 pub fn show_about(owner: HWND, language: Language) {
     let title = i18n::text(language, Text::About).replace('&', "");
     let message = format!(
-        "JustNotes\\nVersion {}\\n\\n{}",
+        "JustNotes\nVersion {}\n\n{}",
         env!("CARGO_PKG_VERSION"),
         i18n::text(language, Text::AboutMessage)
     );
@@ -209,7 +209,7 @@ fn file_dialog_title(save: bool, language: Language) -> String {
 
 fn file_dialog_filter(language: Language) -> String {
     format!(
-        "{}\\0*.txt\\0{}\\0*.*\\0",
+        "{}\0*.txt\0{}\0*.*\0",
         i18n::text(language, Text::TextDocumentsFilter),
         i18n::text(language, Text::AllFilesFilter)
     )
@@ -969,7 +969,7 @@ mod tests {
         assert_eq!(file_dialog_title(true, Language::Spanish), "Guardar como");
         assert_eq!(
             file_dialog_filter(Language::Spanish),
-            "Documentos de texto (*.txt)\\0*.txt\\0Todos los archivos (*.*)\\0*.*\\0"
+            "Documentos de texto (*.txt)\0*.txt\0Todos los archivos (*.*)\0*.*\0"
         );
         assert_eq!(file_dialog_title(false, Language::English), "Open");
         assert_eq!(file_dialog_title(true, Language::English), "Save As");
