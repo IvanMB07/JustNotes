@@ -1655,6 +1655,7 @@ unsafe extern "system" fn settings_prompt_proc(
                         default_zoom: zoom,
                         default_font: state.draft_font,
                         language: state.draft_language,
+                        ..state.initial
                     });
                 }
                 // SAFETY: `hwnd` is the running dialog; EndDialog only marks it to close.

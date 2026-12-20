@@ -17,6 +17,11 @@ const ZOOM_KEY: &str = "zoom";
 const FONT_FAMILY_KEY: &str = "font_family";
 const FONT_SIZE_KEY: &str = "font_size";
 const LANGUAGE_KEY: &str = "language";
+const WINDOW_LEFT_KEY: &str = "window_left";
+const WINDOW_TOP_KEY: &str = "window_top";
+const WINDOW_WIDTH_KEY: &str = "window_width";
+const WINDOW_HEIGHT_KEY: &str = "window_height";
+const WINDOW_MAXIMIZED_KEY: &str = "window_maximized";
 
 /// Application display language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -50,6 +55,12 @@ pub struct Settings {
     pub default_zoom: ZoomLevel,
     pub default_font: Option<EditorFont>,
     pub language: Language,
+    /// Last normal window position. `None` means use the system default placement.
+    pub window_left: Option<i32>,
+    pub window_top: Option<i32>,
+    pub window_width: i32,
+    pub window_height: i32,
+    pub window_maximized: bool,
 }
 
 impl Default for Settings {
@@ -59,6 +70,11 @@ impl Default for Settings {
             default_zoom: ZoomLevel::DEFAULT,
             default_font: None,
             language: Language::default(),
+            window_left: None,
+            window_top: None,
+            window_width: 960,
+            window_height: 680,
+            window_maximized: false,
         }
     }
 }
@@ -89,6 +105,22 @@ impl Settings {
                 LANGUAGE_KEY => {
                     settings.language = Language::from_code(value).unwrap_or(defaults.language);
                 }
+                WINDOW_LEFT_KEY => {
+                    settings.window_left = value.parse().ok();
+                }
+                WINDOW_TOP_KEY => {
+                    settings.window_top = value.parse().ok();
+                }
+                WINDOW_WIDTH_KEY => {
+                    settings.window_width = parse_window_dimension(value, defaults.window_width);
+                }
+                WINDOW_HEIGHT_KEY => {
+                    settings.window_height = parse_window_dimension(value, defaults.window_height);
+                }
+                WINDOW_MAXIMIZED_KEY => {
+                    settings.window_maximized =
+                        parse_on_off(value).unwrap_or(defaults.window_maximized);
+                }
                 FONT_SIZE_KEY => {
                     if let Ok(size) = value.parse::<u8>() {
                         if let Some(font) = settings.default_font {
@@ -113,12 +145,24 @@ impl Settings {
 {FONT_FAMILY_KEY}={}
 {FONT_SIZE_KEY}={}
 {LANGUAGE_KEY}={}
+{WINDOW_LEFT_KEY}={}
+{WINDOW_TOP_KEY}={}
+{WINDOW_WIDTH_KEY}={}
+{WINDOW_HEIGHT_KEY}={}
+{WINDOW_MAXIMIZED_KEY}={}
 ",
             self.default_zoom.percent(),
             self.default_font
                 .map_or_else(String::new, |font| font.family()),
             self.default_font.map_or(10, |font| font.size_pt()),
-            self.language.code()
+            self.language.code(),
+            self.window_left
+                .map_or_else(String::new, |value| value.to_string()),
+            self.window_top
+                .map_or_else(String::new, |value| value.to_string()),
+            self.window_width,
+            self.window_height,
+            if self.window_maximized { "on" } else { "off" }
         )
     }
 
@@ -149,6 +193,13 @@ fn parse_on_off(value: &str) -> Option<bool> {
         Some(false)
     } else {
         None
+    }
+}
+
+fn parse_window_dimension(value: &str, default: i32) -> i32 {
+    match value.parse::<i32>() {
+        Ok(value) if value >= 320 => value,
+        _ => default,
     }
 }
 
@@ -209,6 +260,7 @@ mod tests {
             default_zoom: ZoomLevel::from_percent(zoom),
             default_font: None,
             language: Language::default(),
+            ..Settings::default()
         }
     }
 
@@ -337,6 +389,28 @@ zoom=125",
         assert_eq!(parsed.default_font, None);
         assert!(parsed.default_word_wrap);
         assert_eq!(parsed.default_zoom.percent(), 125);
+    }
+
+    #[test]
+    fn window_placement_round_trips_and_invalid_dimensions_use_defaults() {
+        let configured = Settings {
+            window_left: Some(120),
+            window_top: Some(80),
+            window_width: 1280,
+            window_height: 720,
+            window_maximized: true,
+            ..Settings::default()
+        };
+        assert_eq!(Settings::from_text(&configured.to_text()), configured);
+
+        let parsed = Settings::from_text(
+            "window_left=120\nwindow_top=80\nwindow_width=100\nwindow_height=bad\nwindow_maximized=on",
+        );
+        assert_eq!(parsed.window_left, Some(120));
+        assert_eq!(parsed.window_top, Some(80));
+        assert_eq!(parsed.window_width, Settings::default().window_width);
+        assert_eq!(parsed.window_height, Settings::default().window_height);
+        assert!(parsed.window_maximized);
     }
 
     #[test]
