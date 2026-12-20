@@ -713,21 +713,33 @@ mod tests {
     fn window_title_tracks_active_document_state() {
         let mut state = AppState::new();
         state.new_document();
-        assert_eq!(state.window_title(Language::English), "Untitled - JustNotes");
-        assert_eq!(state.window_title(Language::Spanish), "Sin título - JustNotes");
+        assert_eq!(
+            state.window_title(Language::English),
+            "Untitled - JustNotes"
+        );
+        assert_eq!(
+            state.window_title(Language::Spanish),
+            "Sin título - JustNotes"
+        );
 
         state
             .active_document_mut()
             .expect("active document")
             .set_modified(true);
-        assert_eq!(state.window_title(Language::English), "*Untitled - JustNotes");
+        assert_eq!(
+            state.window_title(Language::English),
+            "*Untitled - JustNotes"
+        );
 
         state.replace_active_document(Document::from_loaded(
             PathBuf::from(r"C:\notes\document.txt"),
             "text".to_string(),
             crate::document::Encoding::Utf8,
         ));
-        assert_eq!(state.window_title(Language::English), "document.txt - JustNotes");
+        assert_eq!(
+            state.window_title(Language::English),
+            "document.txt - JustNotes"
+        );
     }
 
     #[test]
