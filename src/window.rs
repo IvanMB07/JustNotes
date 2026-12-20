@@ -25,7 +25,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetMenu, SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateAcceleratorW,
     TranslateMessage, UnregisterClassW, BN_CLICKED, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT,
     EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_NOHIDESEL, ES_WANTRETURN,
-    GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, IDC_ARROW, MSG, SS_RIGHT, SW_HIDE,
+    GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, IDC_ARROW, MSG, SW_HIDE,
     SW_SHOWNORMAL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT,
     WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_GETTEXT, WM_GETTEXTLENGTH, WM_KEYDOWN, WM_KEYUP,
     WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY, WM_PASTE, WM_SETFOCUS, WM_SETFONT,
@@ -62,6 +62,8 @@ const TAB_CONTROL_ID: usize = 101;
 const NEW_TAB_BUTTON_ID: usize = 102;
 const STATUS_BAR_CONTROL_ID: usize = 103;
 const STATUS_BAR_HEIGHT: i32 = 26;
+/// Win32 SS_RIGHT static-control style (not exported by the windows crate 0.58 bindings).
+const STATIC_RIGHT_ALIGN: u32 = 0x0000_0002;
 /// `MK_CONTROL` from Winuser.h: bit set in the low word of `WM_MOUSEWHEEL` wParam.
 const MK_CONTROL_WPARAM: usize = 0x0008;
 /// Subclass identifier for the wheel handler installed on every EDIT control.
@@ -452,7 +454,7 @@ fn create_status_bar(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String>
             WINDOW_EX_STYLE(0),
             w!("STATIC"),
             w!(""),
-            WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | SS_RIGHT),
+            WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | STATIC_RIGHT_ALIGN),
             0,
             0,
             0,
