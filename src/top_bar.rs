@@ -21,10 +21,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, GetClientRect, GetCursorPos, GetWindowLongPtrW, IsZoomed,
     LoadCursorW, RegisterClassExW, SendMessageW, SetCursor, SetWindowLongPtrW, UnregisterClassW,
-    CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, HMENU, HTCAPTION, HTCLIENT, HTTOP, HTTOPLEFT, IDC_ARROW,
-    IDC_SIZENS, IDC_SIZENWSE, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_APP, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCDESTROY,
-    WM_NCLBUTTONDOWN, WM_PAINT, WM_SETCURSOR, WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD, WS_VISIBLE,
+    CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW, GWLP_USERDATA, HMENU, HTCAPTION, HTCLIENT, HTTOP,
+    HTTOPLEFT, IDC_ARROW, IDC_SIZENS, IDC_SIZENWSE, SM_CXPADDEDBORDER, SM_CXSIZEFRAME,
+    SM_CYSIZEFRAME, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_ERASEBKGND, WM_LBUTTONDBLCLK,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCDESTROY, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN,
+    WM_PAINT, WM_SETCURSOR, WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD, WS_VISIBLE,
 };
 
 use crate::theme;
@@ -119,9 +120,11 @@ pub fn register_classes(hinstance: HINSTANCE) -> Result<(), String> {
     let cursor = unsafe { LoadCursorW(None, IDC_ARROW) }
         .map_err(|error| format!("failed to load arrow cursor: {error}"))?;
 
+    // CS_DBLCLKS makes Windows deliver WM_LBUTTONDBLCLK, which lets an empty part of the strip
+    // maximize or restore the window on a double click.
     let tab_class = WNDCLASSEXW {
         cbSize: size_of::<WNDCLASSEXW>() as u32,
-        style: WNDCLASS_STYLES(CS_HREDRAW.0 | CS_VREDRAW.0),
+        style: WNDCLASS_STYLES(CS_DBLCLKS.0 | CS_HREDRAW.0 | CS_VREDRAW.0),
         lpfnWndProc: Some(tab_bar_proc),
         cbClsExtra: 0,
         cbWndExtra: 0,
@@ -796,6 +799,46 @@ unsafe extern "system" fn tab_bar_proc(
                         )
                     };
                 }
+            }
+            LRESULT(0)
+        }
+        WM_LBUTTONDBLCLK => {
+            let (x, y) = cursor_xy(lparam);
+            let mut client = RECT::default();
+            // SAFETY: `hwnd` is the live strip; GetClientRect only writes the RECT it is given.
+            let _ = unsafe { GetClientRect(hwnd, &mut client) };
+            let dpi = unsafe { GetDpiForWindow(hwnd) };
+            // Only the empty part of the strip acts as the caption. Tabs, their close buttons
+            // and the + button ignore the second click; the first click already handled them.
+            let caption_main = with_tab_state(hwnd, |state| {
+                let layout = compute_tab_bar_layout(
+                    client.right - client.left,
+                    client.bottom - client.top,
+                    state.items.len(),
+                    state.active_index,
+                    state.hovered_tab,
+                    dpi,
+                );
+                matches!(hit_test_tab_bar(&layout, x, y), TabBarHit::None)
+                    .then_some(state.main_hwnd)
+            })
+            .flatten();
+            if let Some(main_hwnd) = caption_main {
+                let mut point = POINT { x, y };
+                // SAFETY: `point` holds client coordinates and `hwnd` is live.
+                let _ = unsafe { ClientToScreen(hwnd, &mut point) };
+                let screen_lparam =
+                    LPARAM((((point.y as isize) & 0xFFFF) << 16) | ((point.x as isize) & 0xFFFF));
+                // SAFETY: `main_hwnd` is the live main window. DefWindowProc maximizes or restores
+                // the window for a caption double click, as it does for the native title bar.
+                let _ = unsafe {
+                    SendMessageW(
+                        main_hwnd,
+                        WM_NCLBUTTONDBLCLK,
+                        WPARAM(HTCAPTION as usize),
+                        screen_lparam,
+                    )
+                };
             }
             LRESULT(0)
         }

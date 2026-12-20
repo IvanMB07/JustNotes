@@ -28,16 +28,17 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetClassLongPtrW, GetClientRect, GetMessageW, GetSubMenu, GetWindowLongPtrW, IsWindow,
     IsZoomed, LoadCursorW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW,
     SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TrackPopupMenuEx,
-    TranslateAcceleratorW, TranslateMessage, UnregisterClassW, BN_CLICKED, CS_HREDRAW, CS_VREDRAW,
-    CW_USEDEFAULT, EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_NOHIDESEL,
-    ES_WANTRETURN, GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, IDC_ARROW, MSG,
-    NCCALCSIZE_PARAMS, SB_VERT, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME, SWP_NOACTIVATE,
-    SWP_NOZORDER, SW_HIDE, SW_SHOWNORMAL, TPM_LEFTALIGN, TPM_TOPALIGN, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_CUT,
-    WM_DESTROY, WM_DPICHANGED, WM_GETFONT, WM_GETTEXT, WM_GETTEXTLENGTH, WM_KEYDOWN, WM_KEYUP,
-    WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_PAINT, WM_PASTE,
-    WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_SYSCHAR, WM_UNDO, WNDCLASSEXW,
-    WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
+    TranslateAcceleratorW, TranslateMessage, UnregisterClassW, BN_CLICKED, CS_DBLCLKS, CS_HREDRAW,
+    CS_VREDRAW, CW_USEDEFAULT, EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE,
+    ES_NOHIDESEL, ES_WANTRETURN, GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, IDC_ARROW,
+    MSG, NCCALCSIZE_PARAMS, SB_VERT, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME,
+    SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_SHOWNORMAL, TPM_LEFTALIGN, TPM_TOPALIGN,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT,
+    WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_DPICHANGED, WM_GETFONT, WM_GETTEXT, WM_GETTEXTLENGTH,
+    WM_KEYDOWN, WM_KEYUP, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST,
+    WM_PAINT, WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_SYSCHAR, WM_UNDO,
+    WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    WS_VSCROLL,
 };
 
 use crate::app::{confirm_modified_document, AppState};
@@ -145,7 +146,8 @@ pub fn run() -> Result<(), String> {
 
     let window_class = WNDCLASSEXW {
         cbSize: size_of::<WNDCLASSEXW>() as u32,
-        style: WNDCLASS_STYLES(CS_HREDRAW.0 | CS_VREDRAW.0),
+        // CS_DBLCLKS lets the non-client caption receive double clicks (maximize/restore).
+        style: WNDCLASS_STYLES(CS_DBLCLKS.0 | CS_HREDRAW.0 | CS_VREDRAW.0),
         lpfnWndProc: Some(window_proc),
         cbClsExtra: 0,
         cbWndExtra: 0,
@@ -2428,14 +2430,16 @@ fn close_document_by_id(hwnd: HWND, doc_id: crate::document::DocumentId) {
 
     let (new_active, is_empty) = close_result;
     if is_empty {
-        let hinstance = match unsafe { GetModuleHandleW(None) } {
-            Ok(instance) => HINSTANCE(instance.0),
-            Err(error) => {
-                dialogs::show_error(hwnd, &format!("failed to get module handle: {error}"));
-                return;
-            }
-        };
-        let _ = add_document_tab(hwnd, hinstance, Document::new());
+        // Closing the last tab closes the window, as Windows Notepad does. The document's own
+        // save/discard/cancel answer was already taken above, and WM_CLOSE re-checks any other
+        // modified document. Posting keeps the close out of this call stack.
+        // SAFETY: `hwnd` is the live main window; PostMessageW only queues the message.
+        if let Err(error) = unsafe { PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0)) } {
+            dialogs::show_error(
+                hwnd,
+                &format!("failed to request the window close: {error}"),
+            );
+        }
     } else if let Some(active_id) = new_active {
         if let Err(error) = activate_document(hwnd, Some(active_id), active_id) {
             match rebuild_native_tabs(hwnd)
