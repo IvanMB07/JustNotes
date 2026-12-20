@@ -876,10 +876,11 @@ fn edit_styles_are_exclusive(edit_styles: &[(HWND, isize)], active_edit: HWND) -
 }
 
 fn choose_file_path(hwnd: HWND, save: bool) -> Option<std::path::PathBuf> {
+    let language = with_state(hwnd, |state| state.settings.language).unwrap_or_default();
     let result = if save {
-        dialogs::choose_save_file(hwnd)
+        dialogs::choose_save_file(hwnd, language)
     } else {
-        dialogs::choose_open_file(hwnd)
+        dialogs::choose_open_file(hwnd, language)
     };
     match result {
         Ok(Some(path)) => Some(path),
@@ -2515,7 +2516,10 @@ fn handle_command(hwnd: HWND, command: Command) {
         Command::FindNext => repeat_find(hwnd, Direction::Forward),
         Command::FindPrevious => repeat_find(hwnd, Direction::Backward),
         Command::ClearRecentFiles => clear_recent_files(hwnd),
-        Command::About => dialogs::show_about(hwnd),
+        Command::About => {
+            let language = with_state(hwnd, |state| state.settings.language).unwrap_or_default();
+            dialogs::show_about(hwnd, language);
+        }
     }
 }
 
