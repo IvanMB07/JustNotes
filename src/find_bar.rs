@@ -18,6 +18,7 @@ use crate::find_bar_input::{
     PREVIOUS_BUTTON_ID, QUERY_FIELD_ID, REPLACE_ALL_BUTTON_ID, REPLACE_BUTTON_ID, REPLACE_FIELD_ID,
     WRAP_AROUND_ID,
 };
+use crate::theme;
 use crate::win32::to_wide_null;
 
 /// Vertical spacing around the two rows and the height of one row.
@@ -120,6 +121,10 @@ pub fn create(parent: HWND, hinstance: HINSTANCE) -> Result<FindBar, String> {
         LABEL_STYLE,
         STATUS_LABEL_ID,
     )?;
+
+    for control in [query, replace, next, previous, match_case, wrap_around, expand, replace_button, replace_all, close, status] {
+        theme::apply_dark_control(control);
+    }
 
     for field in [query, replace] {
         // SAFETY: `field` is a live child of the main window; `field_subclass_proc` has the
