@@ -60,7 +60,10 @@ const WINDOW_HEIGHT: i32 = 680;
 const EDIT_CONTROL_ID: usize = 100;
 const TAB_CONTROL_ID: usize = 101;
 const NEW_TAB_BUTTON_ID: usize = 102;
-const STATUS_BAR_CONTROL_ID: usize = 103;
+const STATUS_BAR_LEFT_CONTROL_ID: usize = 103;
+const STATUS_BAR_RIGHT_CONTROL_ID: usize = 104;
+/// Win32 STATIC style: align the control's text to its right edge.
+const SS_RIGHT_STYLE: u32 = 0x0002;
 const STATUS_BAR_HEIGHT: i32 = 26;
 /// `MK_CONTROL` from Winuser.h: bit set in the low word of `WM_MOUSEWHEEL` wParam.
 const MK_CONTROL_WPARAM: usize = 0x0008;
@@ -84,7 +87,8 @@ struct WindowState {
     app: AppState,
     tabs: TabsState,
     new_tab_button_hwnd: HWND,
-    status_bar_hwnd: HWND,
+    status_bar_left_hwnd: HWND,
+    status_bar_right_hwnd: HWND,
     suppress_change: bool,
     /// Open Recent history. Kept separate from documents (Phase 3, Open Recent).
     recent: RecentFiles,
@@ -282,7 +286,7 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
         .unwrap_or_default();
     let edit_hwnd = create_edit_control(hwnd, hinstance, settings.default_word_wrap)?;
     let new_tab_button_hwnd = create_new_tab_button(hwnd, hinstance)?;
-    let status_bar_hwnd = create_status_bar(hwnd, hinstance)?;
+    let (status_bar_left_hwnd, status_bar_right_hwnd) = create_status_bar(hwnd, hinstance)?;
     let find_bar = find_bar::create(hwnd, hinstance, settings.language)?;
     let menu_bar = menu::create_menu_bar()?;
     menu::apply_language(menu_bar, settings.language)?;
@@ -314,7 +318,8 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
             app,
             tabs,
             new_tab_button_hwnd,
-            status_bar_hwnd,
+            status_bar_left_hwnd,
+            status_bar_right_hwnd,
             suppress_change: false,
             recent,
             recent_path,
@@ -444,28 +449,40 @@ unsafe extern "system" fn edit_subclass_proc(
     result
 }
 
-fn create_status_bar(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String> {
-    // SAFETY: parent is the live main window; STATIC is a standard Win32 class and the child
-    // identifier is unique. The status text is updated on the UI thread with SetWindowTextW.
-    let status = unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE(0),
-            w!("STATIC"),
-            w!(""),
-            WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0),
-            0,
-            0,
-            0,
-            STATUS_BAR_HEIGHT,
-            parent,
-            HMENU(std::ptr::without_provenance_mut(STATUS_BAR_CONTROL_ID)),
-            hinstance,
-            None,
-        )
-    }
-    .map_err(|error| format!("failed to create status bar: {error}"))?;
-    theme::apply_dark_control(status);
-    Ok(status)
+fn create_status_bar(parent: HWND, hinstance: HINSTANCE) -> Result<(HWND, HWND), String> {
+    let create = |control_id: usize, style: u32| {
+        // SAFETY: parent is the live main window; STATIC is a standard Win32 class and each
+        // child identifier is unique. The controls are updated on the UI thread.
+        unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!(""),
+                WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | style),
+                0,
+                0,
+                0,
+                STATUS_BAR_HEIGHT,
+                parent,
+                HMENU(std::ptr::without_provenance_mut(control_id)),
+                hinstance,
+                None,
+            )
+        }
+    };
+    let left = create(STATUS_BAR_LEFT_CONTROL_ID, 0)
+        .map_err(|error| format!("failed to create left status control: {error}"))?;
+    let right = match create(STATUS_BAR_RIGHT_CONTROL_ID, SS_RIGHT_STYLE) {
+        Ok(hwnd) => hwnd,
+        Err(error) => {
+            // SAFETY: left was created above and has not been published in window state.
+            let _ = unsafe { DestroyWindow(left) };
+            return Err(format!("failed to create right status control: {error}"));
+        }
+    };
+    theme::apply_dark_control(left);
+    theme::apply_dark_control(right);
+    Ok((left, right))
 }
 
 fn create_new_tab_button(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String> {
@@ -568,20 +585,22 @@ fn resize_controls_to_client(hwnd: HWND) -> Result<(), String> {
     let width = client_rect.right - client_rect.left;
     let height = client_rect.bottom - client_rect.top;
 
-    let (tab_hwnd, new_tab_button_hwnd, status_bar_hwnd, edit_hwnds) = with_state(hwnd, |state| {
-        (
-            state.tabs.tab_hwnd(),
-            Some(state.new_tab_button_hwnd),
-            Some(state.status_bar_hwnd),
-            state
-                .app
-                .documents()
-                .iter()
-                .filter_map(|document| document.id().and_then(|id| state.tabs.get_edit_hwnd(id)))
-                .collect::<Vec<_>>(),
-        )
-    })
-    .unwrap_or((None, None, None, Vec::new()));
+    let (tab_hwnd, new_tab_button_hwnd, status_bar_left_hwnd, status_bar_right_hwnd, edit_hwnds) =
+        with_state(hwnd, |state| {
+            (
+                state.tabs.tab_hwnd(),
+                Some(state.new_tab_button_hwnd),
+                Some(state.status_bar_left_hwnd),
+                Some(state.status_bar_right_hwnd),
+                state
+                    .app
+                    .documents()
+                    .iter()
+                    .filter_map(|document| document.id().and_then(|id| state.tabs.get_edit_hwnd(id)))
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .unwrap_or((None, None, None, None, Vec::new()));
     let (tab_width, button_x, button_width) = new_tab_bar_layout(width);
 
     if let Some(tab_hwnd) = tab_hwnd {
@@ -599,12 +618,30 @@ fn resize_controls_to_client(hwnd: HWND) -> Result<(), String> {
     if let Some(bar) = with_state(hwnd, |state| state.find_bar) {
         bar.layout(width, TAB_HEIGHT);
     }
-    if let Some(status_bar) = status_bar_hwnd {
-        let status_y = (height - STATUS_BAR_HEIGHT).max(0);
-        let status_height = STATUS_BAR_HEIGHT.min(height.max(0));
-        // SAFETY: status_bar is a live child of hwnd; its bounds stay within the client area.
-        unsafe { MoveWindow(status_bar, 0, status_y, width, status_height, true) }
-            .map_err(|error| format!("failed to resize status bar: {error}"))?;
+    let status_y = (height - STATUS_BAR_HEIGHT).max(0);
+    let status_height = STATUS_BAR_HEIGHT.min(height.max(0));
+    // Keep the left information group in its own area and right-align the document
+    // properties in a separate STATIC control. A small inset prevents edge clipping.
+    let right_width = (width / 2).max(0);
+    let left_width = (width - right_width).max(0);
+    if let Some(status_left) = status_bar_left_hwnd {
+        // SAFETY: status_left is a live child and its bounds remain within the client area.
+        unsafe { MoveWindow(status_left, 0, status_y, left_width, status_height, true) }
+            .map_err(|error| format!("failed to resize left status control: {error}"))?;
+    }
+    if let Some(status_right) = status_bar_right_hwnd {
+        // SAFETY: status_right is a live child and occupies the right half of the status row.
+        unsafe {
+            MoveWindow(
+                status_right,
+                left_width,
+                status_y,
+                right_width,
+                status_height,
+                true,
+            )
+        }
+        .map_err(|error| format!("failed to resize right status control: {error}"))?;
     }
     let top = editor_top(hwnd);
     for edit_hwnd in edit_hwnds {
@@ -813,18 +850,21 @@ fn refresh_title(hwnd: HWND) {
 
 /// Refresh the active document metadata and caret position shown in the bottom status bar.
 fn refresh_status_bar(hwnd: HWND) {
-    let Some((status_hwnd, language, zoom, encoding, eol, mixed)) = with_state(hwnd, |state| {
-        let document = state.app.active_document()?;
-        Some((
-            state.status_bar_hwnd,
-            state.settings.language,
-            document.zoom().percent(),
-            document.encoding(),
-            document.eol_format(),
-            document.eol_is_mixed(),
-        ))
-    })
-    .flatten() else {
+    let Some((left_hwnd, right_hwnd, language, zoom, encoding, eol, mixed)) =
+        with_state(hwnd, |state| {
+            let document = state.app.active_document()?;
+            Some((
+                state.status_bar_left_hwnd,
+                state.status_bar_right_hwnd,
+                state.settings.language,
+                document.zoom().percent(),
+                document.encoding(),
+                document.eol_format(),
+                document.eol_is_mixed(),
+            ))
+        })
+        .flatten()
+    else {
         return;
     };
     let Some(edit) = edit_handle(hwnd) else {
@@ -852,22 +892,22 @@ fn refresh_status_bar(hwnd: HWND) {
         ));
         eol_label.push(')');
     }
-    let text = format!(
-        "{}: {}     {} {}, {} {}     {}%     {}     {}",
+    let left_text = format!(
+        "{}: {}     {} {}, {} {}",
         crate::i18n::text(language, crate::i18n::Text::StatusCharacters),
         character_count,
         crate::i18n::text(language, crate::i18n::Text::StatusLine),
         line,
         crate::i18n::text(language, crate::i18n::Text::StatusColumn),
         column,
-        zoom,
-        encoding_label,
-        eol_label,
     );
-    let wide = to_wide_null(&text);
-    // SAFETY: status_hwnd is the live STATIC child owned by the main window; wide is a live
-    // null-terminated UTF-16 buffer and SetWindowTextW copies it synchronously.
-    let _ = unsafe { SetWindowTextW(status_hwnd, PCWSTR(wide.as_ptr())) };
+    let right_text = format!("{}%     {}     {}", zoom, encoding_label, eol_label);
+    let left_wide = to_wide_null(&left_text);
+    let right_wide = to_wide_null(&right_text);
+    // SAFETY: both HWNDs are live STATIC children; each UTF-16 buffer remains alive while
+    // SetWindowTextW copies it synchronously.
+    let _ = unsafe { SetWindowTextW(left_hwnd, PCWSTR(left_wide.as_ptr())) };
+    let _ = unsafe { SetWindowTextW(right_hwnd, PCWSTR(right_wide.as_ptr())) };
 }
 
 fn set_suppress_change(hwnd: HWND, suppress: bool) -> Result<(), String> {
@@ -2719,8 +2759,10 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             let brush = background_brush(hwnd);
             if !brush.is_invalid() {
                 let control = HWND(lparam.0 as *mut c_void);
-                let is_status_bar =
-                    with_state(hwnd, |state| state.status_bar_hwnd == control).unwrap_or(false);
+                let is_status_bar = with_state(hwnd, |state| {
+                    state.status_bar_left_hwnd == control || state.status_bar_right_hwnd == control
+                })
+                .unwrap_or(false);
                 if is_status_bar {
                     theme::color_status_control(HDC(wparam.0 as *mut c_void));
                 } else {
