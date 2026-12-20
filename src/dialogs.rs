@@ -386,7 +386,7 @@ fn go_to_line_spec(total_lines: usize) -> DialogSpec {
                 cy: 14,
                 id: IDOK.0 as u16,
                 class: ItemClass::Button,
-                title: t(Text::Ok),
+                title: "OK".to_string(),
             },
             DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP | DLG_BS_DEFPUSHBUTTON,
@@ -408,7 +408,7 @@ fn go_to_line_spec(total_lines: usize) -> DialogSpec {
                 cy: 14,
                 id: IDCANCEL.0 as u16,
                 class: ItemClass::Button,
-                title: t(Text::Cancel),
+                title: "Cancel".to_string(),
             },
         ],
     }
@@ -852,7 +852,7 @@ unsafe extern "system" fn settings_prompt_proc(
 
 fn set_font_preview(hwnd: HWND, state: &mut SettingsState) {
     let text = state.draft_font.map_or_else(
-        || t(Text::SystemDefault),
+        || "System default".to_string(),
         |font| format!("{} — {} pt", font.family(), font.size_pt()),
     );
     set_dialog_text(hwnd, SETTINGS_FONT_PREVIEW_ID, &text);
