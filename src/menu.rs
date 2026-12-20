@@ -2,9 +2,9 @@
 
 use windows::core::{w, PCWSTR};
 
-use crate::zoom::ZoomLevel;
 use crate::i18n::{self, Text};
 use crate::settings::Language;
+use crate::zoom::ZoomLevel;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_0, VK_A, VK_ADD, VK_BACK, VK_C, VK_DELETE, VK_F, VK_F3, VK_F5, VK_G, VK_H, VK_N, VK_O,
     VK_OEM_MINUS, VK_OEM_PLUS, VK_S, VK_SUBTRACT, VK_V, VK_W, VK_X, VK_Y, VK_Z,
@@ -486,15 +486,27 @@ fn append_zoom_submenu(popup: HMENU) -> windows::core::Result<()> {
 /// Translate the labels of the existing native menus without rebuilding their handles.
 pub fn apply_language(menu_bar: HMENU, language: Language) -> Result<(), String> {
     let top = [
-        (0u32, Text::MenuFile), (1, Text::MenuEdit), (2, Text::MenuView), (3, Text::MenuHelp),
+        (0u32, Text::MenuFile),
+        (1, Text::MenuEdit),
+        (2, Text::MenuView),
+        (3, Text::MenuHelp),
     ];
     for (position, key) in top {
         let popup = unsafe { GetSubMenu(menu_bar, position as i32) };
-        if popup.0.is_null() { return Err("a main menu is missing".to_string()); }
+        if popup.0.is_null() {
+            return Err("a main menu is missing".to_string());
+        }
         let label = to_wide_null(i18n::text(language, key));
         unsafe {
-            ModifyMenuW(menu_bar, position, MENU_ITEM_FLAGS(MF_BYPOSITION.0 | MF_STRING.0 | MF_POPUP.0), popup.0 as usize, PCWSTR(label.as_ptr()))
-        }.map_err(|error| format!("failed to translate menu: {error}"))?;
+            ModifyMenuW(
+                menu_bar,
+                position,
+                MENU_ITEM_FLAGS(MF_BYPOSITION.0 | MF_STRING.0 | MF_POPUP.0),
+                popup.0 as usize,
+                PCWSTR(label.as_ptr()),
+            )
+        }
+        .map_err(|error| format!("failed to translate menu: {error}"))?;
     }
     let file = unsafe { GetSubMenu(menu_bar, 0) };
     let edit = unsafe { GetSubMenu(menu_bar, 1) };
@@ -503,25 +515,45 @@ pub fn apply_language(menu_bar: HMENU, language: Language) -> Result<(), String>
     let zoom = unsafe { GetSubMenu(view, 0) };
     let recent = unsafe { GetSubMenu(file, OPEN_RECENT_POSITION) };
     let commands = [
-        (file, Command::New, Text::NewTab), (file, Command::Open, Text::Open),
-        (file, Command::Save, Text::Save), (file, Command::SaveAs, Text::SaveAs),
-        (file, Command::CloseTab, Text::CloseTab), (file, Command::Settings, Text::Settings),
-        (file, Command::Exit, Text::Exit), (edit, Command::Undo, Text::Undo),
-        (edit, Command::Redo, Text::Redo), (edit, Command::Cut, Text::Cut),
-        (edit, Command::Copy, Text::Copy), (edit, Command::Paste, Text::Paste),
-        (edit, Command::SelectAll, Text::SelectAll), (edit, Command::GoToLine, Text::GoToLine),
-        (edit, Command::InsertDateTime, Text::InsertDateTime), (edit, Command::Find, Text::Find),
-        (edit, Command::FindNext, Text::FindNext), (edit, Command::FindPrevious, Text::FindPrevious),
-        (edit, Command::Replace, Text::Replace), (zoom, Command::ZoomIn, Text::ZoomIn),
-        (zoom, Command::ZoomOut, Text::ZoomOut), (zoom, Command::RestoreDefaultZoom, Text::RestoreDefaultZoom),
-        (view, Command::ToggleWordWrap, Text::WordWrap), (view, Command::ChangeFont, Text::Font),
-        (view, Command::ResetFont, Text::RestoreDefaultFont), (help, Command::About, Text::About),
+        (file, Command::New, Text::NewTab),
+        (file, Command::Open, Text::Open),
+        (file, Command::Save, Text::Save),
+        (file, Command::SaveAs, Text::SaveAs),
+        (file, Command::CloseTab, Text::CloseTab),
+        (file, Command::Settings, Text::Settings),
+        (file, Command::Exit, Text::Exit),
+        (edit, Command::Undo, Text::Undo),
+        (edit, Command::Redo, Text::Redo),
+        (edit, Command::Cut, Text::Cut),
+        (edit, Command::Copy, Text::Copy),
+        (edit, Command::Paste, Text::Paste),
+        (edit, Command::SelectAll, Text::SelectAll),
+        (edit, Command::GoToLine, Text::GoToLine),
+        (edit, Command::InsertDateTime, Text::InsertDateTime),
+        (edit, Command::Find, Text::Find),
+        (edit, Command::FindNext, Text::FindNext),
+        (edit, Command::FindPrevious, Text::FindPrevious),
+        (edit, Command::Replace, Text::Replace),
+        (zoom, Command::ZoomIn, Text::ZoomIn),
+        (zoom, Command::ZoomOut, Text::ZoomOut),
+        (zoom, Command::RestoreDefaultZoom, Text::RestoreDefaultZoom),
+        (view, Command::ToggleWordWrap, Text::WordWrap),
+        (view, Command::ChangeFont, Text::Font),
+        (view, Command::ResetFont, Text::RestoreDefaultFont),
+        (help, Command::About, Text::About),
     ];
     for (menu, command, key) in commands {
         let label = to_wide_null(i18n::text(language, key));
         unsafe {
-            ModifyMenuW(menu, command.id() as u32, MENU_ITEM_FLAGS(MF_BYCOMMAND.0 | MF_STRING.0), command.id(), PCWSTR(label.as_ptr()))
-        }.map_err(|error| format!("failed to translate menu item: {error}"))?;
+            ModifyMenuW(
+                menu,
+                command.id() as u32,
+                MENU_ITEM_FLAGS(MF_BYCOMMAND.0 | MF_STRING.0),
+                command.id(),
+                PCWSTR(label.as_ptr()),
+            )
+        }
+        .map_err(|error| format!("failed to translate menu item: {error}"))?;
     }
     for (menu, position, key, submenu) in [
         (file, OPEN_RECENT_POSITION as u32, Text::OpenRecent, recent),
@@ -529,8 +561,15 @@ pub fn apply_language(menu_bar: HMENU, language: Language) -> Result<(), String>
     ] {
         let label = to_wide_null(i18n::text(language, key));
         unsafe {
-            ModifyMenuW(menu, position, MENU_ITEM_FLAGS(MF_BYPOSITION.0 | MF_STRING.0 | MF_POPUP.0), submenu.0 as usize, PCWSTR(label.as_ptr()))
-        }.map_err(|error| format!("failed to translate submenu: {error}"))?;
+            ModifyMenuW(
+                menu,
+                position,
+                MENU_ITEM_FLAGS(MF_BYPOSITION.0 | MF_STRING.0 | MF_POPUP.0),
+                submenu.0 as usize,
+                PCWSTR(label.as_ptr()),
+            )
+        }
+        .map_err(|error| format!("failed to translate submenu: {error}"))?;
     }
     Ok(())
 }
