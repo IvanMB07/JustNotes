@@ -19,6 +19,7 @@ pub mod menu;
 pub mod recent;
 pub mod settings;
 pub mod stamp;
+pub mod status_bar;
 pub mod tabs;
 pub mod theme;
 pub mod win32;
