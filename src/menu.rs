@@ -149,6 +149,7 @@ const FILE_ITEMS: &[MenuItem] = &[
     MenuItem::Command(Command::SaveAs, w!("Save &As...\tCtrl+Shift+S")),
     MenuItem::Command(Command::CloseTab, w!("&Close Tab\tCtrl+W")),
     MenuItem::Command(Command::Settings, w!("&Settings...")),
+    MenuItem::Command(Command::About, w!("&About JustNotes")),
     MenuItem::Separator,
     MenuItem::Command(Command::Exit, w!("E&xit")),
 ];
@@ -193,13 +194,10 @@ const VIEW_ITEMS: &[MenuItem] = &[
     MenuItem::Command(Command::ResetFont, w!("Restore &Default Font")),
 ];
 
-const HELP_ITEMS: &[MenuItem] = &[MenuItem::Command(Command::About, w!("&About JustNotes"))];
-
 const MENUS: &[(&[MenuItem], PCWSTR)] = &[
     (FILE_ITEMS, w!("&File")),
     (EDIT_ITEMS, w!("&Edit")),
     (VIEW_ITEMS, w!("&View")),
-    (HELP_ITEMS, w!("&Help")),
 ];
 
 struct AcceleratorSpec {
@@ -516,7 +514,6 @@ pub fn apply_language(menu_bar: HMENU, language: Language) -> Result<(), String>
         (0u32, Text::MenuFile),
         (1, Text::MenuEdit),
         (2, Text::MenuView),
-        (3, Text::MenuHelp),
     ];
     for (position, key) in top {
         let popup = unsafe { GetSubMenu(menu_bar, position as i32) };
@@ -538,7 +535,6 @@ pub fn apply_language(menu_bar: HMENU, language: Language) -> Result<(), String>
     let file = unsafe { GetSubMenu(menu_bar, 0) };
     let edit = unsafe { GetSubMenu(menu_bar, 1) };
     let view = unsafe { GetSubMenu(menu_bar, 2) };
-    let help = unsafe { GetSubMenu(menu_bar, 3) };
     let zoom = unsafe { GetSubMenu(view, 0) };
     let recent = unsafe { GetSubMenu(file, OPEN_RECENT_POSITION) };
     let commands = [
@@ -548,6 +544,7 @@ pub fn apply_language(menu_bar: HMENU, language: Language) -> Result<(), String>
         (file, Command::SaveAs, Text::SaveAs),
         (file, Command::CloseTab, Text::CloseTab),
         (file, Command::Settings, Text::Settings),
+        (file, Command::About, Text::About),
         (file, Command::Exit, Text::Exit),
         (edit, Command::Undo, Text::Undo),
         (edit, Command::Redo, Text::Redo),
@@ -567,7 +564,6 @@ pub fn apply_language(menu_bar: HMENU, language: Language) -> Result<(), String>
         (view, Command::ToggleWordWrap, Text::WordWrap),
         (view, Command::ChangeFont, Text::Font),
         (view, Command::ResetFont, Text::RestoreDefaultFont),
-        (help, Command::About, Text::About),
     ];
     for (menu, command, key) in commands {
         let translated = i18n::text(language, key);

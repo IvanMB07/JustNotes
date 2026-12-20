@@ -3,35 +3,43 @@
 use std::ffi::c_void;
 use std::mem::size_of;
 
-use windows::core::{w, PCWSTR, PWSTR};
+use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{
     GetLastError, SetLastError, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WIN32_ERROR, WPARAM,
 };
-use windows::Win32::Graphics::Gdi::{HBRUSH, HDC};
+use windows::Win32::Graphics::Dwm::{
+    DwmDefWindowProc, DwmExtendFrameIntoClientArea, DwmGetWindowAttribute,
+    DWMWA_CAPTION_BUTTON_BOUNDS,
+};
+use windows::Win32::Graphics::Gdi::{
+    BeginPaint, EndPaint, GetDC, GetStockObject, GetTextMetricsW, ReleaseDC, SelectObject,
+    DEFAULT_GUI_FONT, HBRUSH, HDC, HGDIOBJ, PAINTSTRUCT, TEXTMETRICW,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::{
-    InitCommonControlsEx, EM_EMPTYUNDOBUFFER, EM_GETMODIFY, EM_GETSEL, EM_REPLACESEL,
-    EM_SCROLLCARET, EM_SETMODIFY, EM_SETSEL, ICC_TAB_CLASSES, INITCOMMONCONTROLSEX, NMHDR,
-    TAB_CONTROL_ITEM_STATE, TCIF_TEXT, TCITEMHEADERA_MASK, TCITEMW, TCM_DELETEALLITEMS,
-    TCM_DELETEITEM, TCM_GETCURSEL, TCM_GETITEMCOUNT, TCM_INSERTITEMW, TCM_SETCURSEL, TCN_SELCHANGE,
-    TCS_FOCUSNEVER, TCS_TABS,
+    ShowScrollBar, EM_EMPTYUNDOBUFFER, EM_GETLINECOUNT, EM_GETMODIFY, EM_GETRECT, EM_GETSEL,
+    EM_REPLACESEL, EM_SCROLLCARET, EM_SETMODIFY, EM_SETSEL,
 };
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, DrawMenuBar,
-    GetClassLongPtrW, GetClientRect, GetMenu, GetMessageW, GetWindowLongPtrW, IsWindow,
-    LoadCursorW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SendMessageW,
-    SetMenu, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateAcceleratorW,
-    TranslateMessage, UnregisterClassW, BN_CLICKED, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT,
-    EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_NOHIDESEL, ES_WANTRETURN,
-    GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, IDC_ARROW, MSG, SWP_NOACTIVATE,
-    SWP_NOZORDER, SW_HIDE, SW_SHOWNORMAL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
-    WM_COPY, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_DPICHANGED, WM_GETTEXT,
-    WM_GETTEXTLENGTH, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY,
-    WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES,
-    WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
+    GetClassLongPtrW, GetClientRect, GetMessageW, GetSubMenu, GetWindowLongPtrW,
+    GetWindowPlacement, IsWindow, IsZoomed, LoadCursorW, MoveWindow, PostMessageW, PostQuitMessage,
+    RegisterClassExW, SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
+    TrackPopupMenuEx, TranslateAcceleratorW, TranslateMessage, UnregisterClassW, BN_CLICKED,
+    CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL,
+    ES_LEFT, ES_MULTILINE, ES_NOHIDESEL, ES_WANTRETURN, GCLP_HBRBACKGROUND, GWLP_USERDATA,
+    GWL_STYLE, HMENU, HTCLOSE, HTMAXBUTTON, HTMINBUTTON, IDC_ARROW, MSG, NCCALCSIZE_PARAMS,
+    SB_VERT, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME, SWP_NOACTIVATE, SWP_NOZORDER,
+    SW_HIDE, SW_SHOWMAXIMIZED, SW_SHOWNORMAL, TPM_LEFTALIGN, TPM_TOPALIGN, WINDOWPLACEMENT,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT,
+    WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_DPICHANGED, WM_GETFONT, WM_GETTEXT, WM_GETTEXTLENGTH,
+    WM_KEYDOWN, WM_KEYUP, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST,
+    WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_PAINT, WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT,
+    WM_SIZE, WM_SYSCHAR, WM_SYSCOMMAND, WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD,
+    WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
 };
 
 use crate::app::{confirm_modified_document, AppState};
@@ -49,6 +57,7 @@ use crate::recent::{self, RecentFiles};
 use crate::settings::{self, Settings};
 use crate::tabs::TabsState;
 use crate::theme;
+use crate::top_bar;
 use crate::win32::to_wide_null;
 use crate::wrap;
 use crate::zoom::{ZoomLevel, WHEEL_DELTA};
@@ -60,19 +69,18 @@ const WINDOW_WIDTH: i32 = 960;
 const WINDOW_HEIGHT: i32 = 680;
 const EDIT_CONTROL_ID: usize = 100;
 const TAB_CONTROL_ID: usize = 101;
-const NEW_TAB_BUTTON_ID: usize = 102;
+const MENU_BAR_CONTROL_ID: usize = 102;
 const STATUS_BAR_LEFT_CONTROL_ID: usize = 103;
 const STATUS_BAR_RIGHT_CONTROL_ID: usize = 104;
 /// Win32 STATIC style: align the control's text to its right edge.
 const SS_RIGHT_STYLE: u32 = 0x0002;
 const STATUS_BAR_HEIGHT: i32 = 26;
+/// Horizontal inset of the status bar text from the window edges.
+const STATUS_BAR_PAD_X: i32 = 12;
 /// `MK_CONTROL` from Winuser.h: bit set in the low word of `WM_MOUSEWHEEL` wParam.
 const MK_CONTROL_WPARAM: usize = 0x0008;
 /// Subclass identifier for the wheel handler installed on every EDIT control.
 const EDIT_SUBCLASS_ID: usize = 1;
-const TAB_HEIGHT: i32 = 34;
-const NEW_TAB_BUTTON_WIDTH: i32 = 36;
-const NEW_TAB_BUTTON_GAP: i32 = 6;
 
 const EDIT_STYLE: u32 = WS_CHILD.0
     | WS_VSCROLL.0
@@ -87,7 +95,8 @@ const EDIT_STYLE: u32 = WS_CHILD.0
 struct WindowState {
     app: AppState,
     tabs: TabsState,
-    new_tab_button_hwnd: HWND,
+    menu_bar_hwnd: HWND,
+    menu_bar: HMENU,
     status_bar_left_hwnd: HWND,
     status_bar_right_hwnd: HWND,
     suppress_change: bool,
@@ -105,6 +114,16 @@ struct WindowState {
     wheel_remainder: i32,
     /// The find bar (ADR-0011). Its fields keep the last search for the whole run, across tabs.
     find_bar: FindBar,
+}
+
+impl Drop for WindowState {
+    fn drop(&mut self) {
+        if !self.menu_bar.0.is_null() {
+            // SAFETY: `menu_bar` is owned by `WindowState` (not attached via `SetMenu`) and
+            // is destroyed exactly once when the main window is destroyed.
+            let _ = unsafe { DestroyMenu(self.menu_bar) };
+        }
+    }
 }
 
 /// Run the native JustNotes application until the main window closes.
@@ -128,7 +147,8 @@ pub fn run() -> Result<(), String> {
 
     let window_class = WNDCLASSEXW {
         cbSize: size_of::<WNDCLASSEXW>() as u32,
-        style: WNDCLASS_STYLES(CS_HREDRAW.0 | CS_VREDRAW.0),
+        // CS_DBLCLKS lets the non-client caption receive double clicks (maximize/restore).
+        style: WNDCLASS_STYLES(CS_DBLCLKS.0 | CS_HREDRAW.0 | CS_VREDRAW.0),
         lpfnWndProc: Some(window_proc),
         cbClsExtra: 0,
         cbWndExtra: 0,
@@ -151,7 +171,15 @@ pub fn run() -> Result<(), String> {
         return Err(format!("failed to register window class: {error}"));
     }
 
+    if let Err(error) = top_bar::register_classes(hinstance) {
+        let _ = unsafe { UnregisterClassW(WINDOW_CLASS_NAME, hinstance) };
+        icon::destroy(application_icon);
+        return Err(error);
+    }
+
     let result = create_and_run_window(hinstance);
+
+    top_bar::unregister_classes(hinstance);
 
     // SAFETY: The class was registered above; the message loop has finished, so no windows of
     // this class remain and the class can be safely unregistered.
@@ -249,7 +277,7 @@ fn create_main_window(hinstance: HINSTANCE) -> Result<HWND, String> {
     // SAFETY: Class name and title are static null-terminated UTF-16 literals; the module
     // instance is valid for the process lifetime; parent and menu handles are intentionally
     // null for a top-level window. CreateWindowExW returns a new top-level HWND on success.
-    unsafe {
+    let hwnd = unsafe {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             WINDOW_CLASS_NAME,
@@ -265,39 +293,91 @@ fn create_main_window(hinstance: HINSTANCE) -> Result<HWND, String> {
             None,
         )
     }
-    .map_err(|error| format!("failed to create main window: {error}"))
+    .map_err(|error| format!("failed to create main window: {error}"))?;
+    Ok(hwnd)
+}
+
+fn save_window_placement(hwnd: HWND) {
+    let Some((path, mut settings)) = with_state(hwnd, |state| {
+        Some((state.settings_path.clone()?, state.settings))
+    })
+    .flatten() else {
+        return;
+    };
+    let mut placement = WINDOWPLACEMENT {
+        length: size_of::<WINDOWPLACEMENT>() as u32,
+        ..WINDOWPLACEMENT::default()
+    };
+    // SAFETY: `hwnd` is the live top-level window and `placement` is writable. Windows fills
+    // the normal (unmaximized) rectangle even while the window is currently maximized.
+    if unsafe { GetWindowPlacement(hwnd, &mut placement) }.is_err() {
+        return;
+    }
+    let rect = placement.rcNormalPosition;
+    let width = rect.right.saturating_sub(rect.left);
+    let height = rect.bottom.saturating_sub(rect.top);
+    if width < 320 || height < 240 {
+        return;
+    }
+    settings.window_left = Some(rect.left);
+    settings.window_top = Some(rect.top);
+    settings.window_width = width;
+    settings.window_height = height;
+    settings.window_maximized = placement.showCmd == SW_SHOWMAXIMIZED.0 as u32;
+    if let Err(error) = settings::save(&path, &settings) {
+        crate::trace::log(|| format!("failed to save window placement: {error}"));
+    }
+}
+
+fn apply_saved_window_placement(hwnd: HWND, settings: &Settings) {
+    let (Some(left), Some(top)) = (settings.window_left, settings.window_top) else {
+        return;
+    };
+    // SAFETY: `hwnd` is the live top-level window; the saved dimensions were validated before
+    // use and SetWindowPos only changes this window's placement.
+    let _ = unsafe {
+        SetWindowPos(
+            hwnd,
+            HWND::default(),
+            left,
+            top,
+            settings.window_width,
+            settings.window_height,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+    };
+    if settings.window_maximized {
+        // SAFETY: `hwnd` is the live top-level window and the show command is a system command.
+        let _ = unsafe { ShowWindow(hwnd, windows::Win32::UI::WindowsAndMessaging::SW_MAXIMIZE) };
+    }
 }
 
 fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
-    // SAFETY: `icc` is a live initialized struct; InitCommonControlsEx configures process-wide
-    // common controls and is safe to call before creating the tab control.
-    let icc = INITCOMMONCONTROLSEX {
-        dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
-        dwICC: ICC_TAB_CLASSES,
-    };
-    if !unsafe { InitCommonControlsEx(&icc) }.as_bool() {
-        return Err("failed to initialize the tab common control".to_string());
-    }
-
-    let tab_hwnd = create_tab_control(hwnd, hinstance)?;
+    let tab_hwnd = top_bar::create_tab_bar(hwnd, hinstance, TAB_CONTROL_ID)?;
+    let menu_bar_hwnd = top_bar::create_menu_bar(hwnd, hinstance, MENU_BAR_CONTROL_ID)?;
     let settings_path = settings::default_store_path();
     let settings = settings_path
         .as_deref()
         .map(settings::load)
         .unwrap_or_default();
+    crate::trace::log(|| {
+        format!(
+            "settings loaded language={} word_wrap={} zoom={}",
+            settings.language.code(),
+            settings.default_word_wrap,
+            settings.default_zoom.percent()
+        )
+    });
     let edit_hwnd = create_edit_control(hwnd, hinstance, settings.default_word_wrap)?;
-    let new_tab_button_hwnd = create_new_tab_button(hwnd, hinstance)?;
     let (status_bar_left_hwnd, status_bar_right_hwnd) = create_status_bar(hwnd, hinstance)?;
     let find_bar = find_bar::create(hwnd, hinstance, settings.language)?;
     let menu_bar = menu::create_menu_bar()?;
-    menu::apply_language(menu_bar, settings.language)?;
-    // SAFETY: `hwnd` is the live main window and `menu_bar` is a valid owned menu handle.
-    // On success the window owns the menu; on failure ownership remains with this function.
-    if let Err(error) = unsafe { SetMenu(hwnd, menu_bar) } {
-        // SAFETY: SetMenu failed, so the menu was not attached and is still owned here.
+    if let Err(error) = menu::apply_language(menu_bar, settings.language) {
+        // SAFETY: `menu_bar` is not yet stored in `WindowState`, so destroy it on error.
         let _ = unsafe { DestroyMenu(menu_bar) };
-        return Err(format!("failed to attach menu bar: {error}"));
+        return Err(error);
     }
+    sync_menu_bar_labels(menu_bar_hwnd, settings.language);
 
     let mut app = AppState::new();
     let doc_id = app
@@ -318,7 +398,8 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
         Box::new(WindowState {
             app,
             tabs,
-            new_tab_button_hwnd,
+            menu_bar_hwnd,
+            menu_bar,
             status_bar_left_hwnd,
             status_bar_right_hwnd,
             suppress_change: false,
@@ -333,15 +414,14 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
     )?;
     sync_recent_menu(hwnd);
 
-    let initial_title = with_state(hwnd, |state| {
-        crate::i18n::text(state.settings.language, crate::i18n::Text::Untitled).to_string()
-    })
-    .ok_or_else(|| "window state is not initialized".to_string())?;
-    insert_tab_item(hwnd, 0, &initial_title)?;
+    refresh_tab_items(hwnd);
     load_edit_text(hwnd, "")?;
     activate_document(hwnd, Some(doc_id), doc_id)?;
     apply_window_title(hwnd)?;
     resize_controls_to_client(hwnd)?;
+    extend_caption_frame(hwnd);
+    let saved_settings = with_state(hwnd, |state| state.settings).unwrap_or_default();
+    apply_saved_window_placement(hwnd, &saved_settings);
 
     // The dark title bar is best effort: unsupported Windows versions keep the native title bar.
     let _ = theme::apply_dark_title_bar(hwnd);
@@ -352,30 +432,15 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
     Ok(())
 }
 
-fn create_tab_control(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String> {
-    const TAB_STYLE: u32 = WS_CHILD.0 | WS_VISIBLE.0 | TCS_TABS | TCS_FOCUSNEVER;
-    // SAFETY: `parent` is the live main window; "SysTabControl32" and empty title are valid
-    // Win32 class/title strings; the module instance is valid; TAB_CONTROL_ID identifies the
-    // control and no creation data is needed.
-    let tab = unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE(0),
-            w!("SysTabControl32"),
-            w!(""),
-            WINDOW_STYLE(TAB_STYLE),
-            0,
-            0,
-            0,
-            TAB_HEIGHT,
-            parent,
-            HMENU(std::ptr::without_provenance_mut(TAB_CONTROL_ID)),
-            hinstance,
-            None,
-        )
-    }
-    .map_err(|error| format!("failed to create native tab control: {error}"))?;
-    theme::apply_dark_control(tab);
-    Ok(tab)
+fn sync_menu_bar_labels(menu_bar_hwnd: HWND, language: settings::Language) {
+    top_bar::set_menu_labels(
+        menu_bar_hwnd,
+        [
+            crate::i18n::text(language, crate::i18n::Text::MenuFile),
+            crate::i18n::text(language, crate::i18n::Text::MenuEdit),
+            crate::i18n::text(language, crate::i18n::Text::MenuView),
+        ],
+    );
 }
 
 fn create_edit_control(
@@ -403,6 +468,8 @@ fn create_edit_control(
         )
     }
     .map_err(|error| format!("failed to create EDIT control: {error}"))?;
+    // Native dark scrollbars and edit chrome for the control itself.
+    theme::apply_dark_control(edit);
     // SAFETY: `edit` is a live child on this UI thread, `edit_subclass_proc` has the
     // SUBCLASSPROC signature, and the reference data is only read while the control lives.
     if !unsafe {
@@ -486,31 +553,6 @@ fn create_status_bar(parent: HWND, hinstance: HINSTANCE) -> Result<(HWND, HWND),
     Ok((left, right))
 }
 
-fn create_new_tab_button(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String> {
-    const BUTTON_STYLE: u32 = WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0;
-    // SAFETY: `parent` is the live main window; "BUTTON" and "+" are static, null-terminated
-    // UTF-16 literals; the module instance and unique child-control ID are valid.
-    let button = unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE(0),
-            w!("BUTTON"),
-            w!("+"),
-            WINDOW_STYLE(BUTTON_STYLE),
-            0,
-            0,
-            NEW_TAB_BUTTON_WIDTH,
-            TAB_HEIGHT,
-            parent,
-            HMENU(std::ptr::without_provenance_mut(NEW_TAB_BUTTON_ID)),
-            hinstance,
-            None,
-        )
-    }
-    .map_err(|error| format!("failed to create new-tab button: {error}"))?;
-    theme::apply_dark_control(button);
-    Ok(button)
-}
-
 fn set_window_state(hwnd: HWND, state: Box<WindowState>) -> Result<(), String> {
     let raw = Box::into_raw(state);
     // SAFETY: `hwnd` is a live window on this thread; GWLP_USERDATA stores the Box pointer as a
@@ -570,8 +612,133 @@ fn dpi_scale(hwnd: HWND, value: i32) -> i32 {
     scale_for_dpi(value, dpi)
 }
 
+/// Width in client pixels occupied by the native caption buttons at the top right.
+fn caption_buttons_width(hwnd: HWND) -> i32 {
+    let mut bounds = RECT::default();
+    // SAFETY: `hwnd` is a live window and `bounds` is a writable RECT whose size is supplied.
+    let measured = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CAPTION_BUTTON_BOUNDS,
+            &mut bounds as *mut RECT as *mut c_void,
+            size_of::<RECT>() as u32,
+        )
+    }
+    .is_ok()
+        && bounds.right > bounds.left;
+    if measured {
+        bounds.right - bounds.left
+    } else {
+        dpi_scale(hwnd, 138)
+    }
+}
+
+fn maximized_caption_hit(
+    point_x: i32,
+    point_y: i32,
+    window: &RECT,
+    buttons_width: i32,
+    button_height: i32,
+) -> Option<LRESULT> {
+    if point_y < window.top
+        || point_y >= window.top + button_height
+        || point_x < window.right - buttons_width
+    {
+        return None;
+    }
+    let button_width = (buttons_width / 3).max(1);
+    let index = ((point_x - (window.right - buttons_width)) / button_width).min(2);
+    Some(LRESULT(match index {
+        0 => HTMINBUTTON as isize,
+        1 => HTMAXBUTTON as isize,
+        _ => HTCLOSE as isize,
+    }))
+}
+
+/// Extend the DWM frame over the tab-bar height so the native caption buttons are rendered
+/// above the top-right of the client area instead of in a separate title-bar strip.
+fn extend_caption_frame(hwnd: HWND) {
+    let margins = windows::Win32::UI::Controls::MARGINS {
+        cxLeftWidth: 0,
+        cxRightWidth: 0,
+        cyTopHeight: dpi_scale(hwnd, top_bar::TAB_BAR_HEIGHT),
+        cyBottomHeight: 0,
+    };
+    // SAFETY: `hwnd` is the live main window and `margins` is a valid pointer for this call.
+    let _ = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) };
+}
+
+/// Show the vertical scrollbar only while the EDIT has content beyond its visible page.
+fn update_edit_scrollbar(edit: HWND) {
+    // EM_GETLINECOUNT reflects wrapped lines even while WS_VSCROLL is hidden; hiding through
+    // ShowScrollBar clears the style bit, so GetScrollInfo can no longer report the range.
+    // SAFETY: `edit` is a live EDIT control and the message takes no pointers.
+    let line_count = unsafe { SendMessageW(edit, EM_GETLINECOUNT, WPARAM(0), LPARAM(0)) }.0 as i64;
+    let mut text_rect = RECT::default();
+    // SAFETY: `edit` is live and `text_rect` is writable for this message, which only reads it
+    // during the synchronous call.
+    unsafe {
+        SendMessageW(
+            edit,
+            EM_GETRECT,
+            WPARAM(0),
+            LPARAM(&mut text_rect as *mut RECT as isize),
+        );
+    }
+    let text_height = i64::from((text_rect.bottom - text_rect.top).max(0));
+    // SAFETY: `edit` is live; WM_GETFONT returns its font handle or null for the stock font.
+    let font = unsafe { SendMessageW(edit, WM_GETFONT, WPARAM(0), LPARAM(0)) };
+    let line_height = i64::from(edit_line_height(edit, HGDIOBJ(font.0 as *mut c_void)));
+    let visible_lines = if line_height > 0 {
+        text_height / line_height
+    } else {
+        line_count
+    };
+    let needed = line_count > visible_lines;
+    // SAFETY: `edit` is live; GWL_STYLE reads the control's current style bits.
+    let shown = (unsafe { GetWindowLongPtrW(edit, GWL_STYLE) } as u32 & WS_VSCROLL.0) != 0;
+    if needed != shown {
+        // SAFETY: `edit` is live; ShowScrollBar only toggles the control's own scrollbar.
+        let _ = unsafe { ShowScrollBar(edit, SB_VERT, needed) };
+    }
+}
+
+/// Height in pixels of one text line for the font currently selected into an EDIT control.
+fn edit_line_height(edit: HWND, font: HGDIOBJ) -> i32 {
+    // SAFETY: `edit` is a live control; GetDC returns a device context that is released below.
+    let hdc = unsafe { GetDC(edit) };
+    if hdc.is_invalid() {
+        return 0;
+    }
+    let mut metrics = TEXTMETRICW::default();
+    // SAFETY: `hdc` is a valid device context for `edit`; `selected` is a shared stock font or
+    // the control's own live font, selected only for this query and restored before release.
+    let ok = unsafe {
+        let selected = if font.0.is_null() {
+            GetStockObject(DEFAULT_GUI_FONT)
+        } else {
+            font
+        };
+        let previous = SelectObject(hdc, selected);
+        let ok = GetTextMetricsW(hdc, &mut metrics).as_bool();
+        SelectObject(hdc, previous);
+        ok
+    };
+    // SAFETY: `hdc` came from GetDC on `edit` and is released exactly once here.
+    unsafe {
+        ReleaseDC(edit, hdc);
+    }
+    if ok {
+        metrics.tmHeight + metrics.tmExternalLeading
+    } else {
+        0
+    }
+}
+
 fn editor_top(hwnd: HWND) -> i32 {
-    dpi_scale(hwnd, TAB_HEIGHT) + with_state(hwnd, |state| state.find_bar.height()).unwrap_or(0)
+    dpi_scale(hwnd, top_bar::TAB_BAR_HEIGHT)
+        + dpi_scale(hwnd, top_bar::MENU_BAR_HEIGHT)
+        + with_state(hwnd, |state| state.find_bar.height()).unwrap_or(0)
 }
 
 fn resize_edit_to_client(hwnd: HWND, edit_hwnd: HWND) -> Result<(), String> {
@@ -598,11 +765,11 @@ fn resize_controls_to_client(hwnd: HWND) -> Result<(), String> {
     let width = client_rect.right - client_rect.left;
     let height = client_rect.bottom - client_rect.top;
 
-    let (tab_hwnd, new_tab_button_hwnd, status_bar_left_hwnd, status_bar_right_hwnd, edit_hwnds) =
+    let (tab_hwnd, menu_bar_hwnd, status_bar_left_hwnd, status_bar_right_hwnd, edit_hwnds) =
         with_state(hwnd, |state| {
             (
                 state.tabs.tab_hwnd(),
-                Some(state.new_tab_button_hwnd),
+                Some(state.menu_bar_hwnd),
                 Some(state.status_bar_left_hwnd),
                 Some(state.status_bar_right_hwnd),
                 state
@@ -616,37 +783,50 @@ fn resize_controls_to_client(hwnd: HWND) -> Result<(), String> {
             )
         })
         .unwrap_or((None, None, None, None, Vec::new()));
-    let (tab_width, _, _) =
-        new_tab_bar_layout(width - dpi_scale(hwnd, NEW_TAB_BUTTON_GAP).min(width));
-    let tab_height = dpi_scale(hwnd, TAB_HEIGHT);
-    let button_width = dpi_scale(hwnd, NEW_TAB_BUTTON_WIDTH).min(width);
-    let button_x = (width - button_width).max(0);
+    let tab_height = dpi_scale(hwnd, top_bar::TAB_BAR_HEIGHT);
+    let menu_height = dpi_scale(hwnd, top_bar::MENU_BAR_HEIGHT);
 
     if let Some(tab_hwnd) = tab_hwnd {
+        // Keep the native caption buttons uncovered at the right end of the top row.
+        let tab_width = (width - caption_buttons_width(hwnd)).max(0);
         // SAFETY: `tab_hwnd` is a live child control of `hwnd`; dimensions come from the
         // successful client rectangle and place the tab bar across the top.
         unsafe { MoveWindow(tab_hwnd, 0, 0, tab_width, tab_height, true) }
             .map_err(|error| format!("failed to resize tab control: {error}"))?;
     }
-    if let Some(button_hwnd) = new_tab_button_hwnd {
-        // SAFETY: `button_hwnd` is the live child button of `hwnd`; its position and width are
-        // calculated within the client width and align it at the right edge of the tab row.
-        unsafe { MoveWindow(button_hwnd, button_x, 0, button_width, tab_height, true) }
-            .map_err(|error| format!("failed to resize new-tab button: {error}"))?;
+    if let Some(menu_bar_hwnd) = menu_bar_hwnd {
+        // SAFETY: `menu_bar_hwnd` is the live child menu bar positioned below the tab bar.
+        unsafe { MoveWindow(menu_bar_hwnd, 0, tab_height, width, menu_height, true) }
+            .map_err(|error| format!("failed to resize menu bar: {error}"))?;
     }
     if let Some(bar) = with_state(hwnd, |state| state.find_bar) {
-        bar.layout(width, tab_height);
+        bar.layout(width, tab_height + menu_height);
     }
     let status_height = dpi_scale(hwnd, STATUS_BAR_HEIGHT).min(height.max(0));
     let status_y = (height - status_height).max(0);
+    // A one-pixel line at the top of the strip separates the editor from the status bar;
+    // the text controls sit below it with a balanced horizontal inset on both sides.
+    let separator = dpi_scale(hwnd, 1).max(1);
+    let status_text_y = status_y + separator;
+    let status_text_height = (status_height - separator).max(0);
+    let pad = dpi_scale(hwnd, STATUS_BAR_PAD_X);
     // Keep the left information group in its own area and right-align the document
-    // properties in a separate STATIC control. A small inset prevents edge clipping.
+    // properties in a separate STATIC control.
     let right_width = (width / 2).max(0);
     let left_width = (width - right_width).max(0);
     if let Some(status_left) = status_bar_left_hwnd {
         // SAFETY: status_left is a live child and its bounds remain within the client area.
-        unsafe { MoveWindow(status_left, 0, status_y, left_width, status_height, true) }
-            .map_err(|error| format!("failed to resize left status control: {error}"))?;
+        unsafe {
+            MoveWindow(
+                status_left,
+                pad,
+                status_text_y,
+                (left_width - pad).max(0),
+                status_text_height,
+                true,
+            )
+        }
+        .map_err(|error| format!("failed to resize left status control: {error}"))?;
     }
     if let Some(status_right) = status_bar_right_hwnd {
         // SAFETY: status_right is a live child and occupies the right half of the status row.
@@ -654,9 +834,9 @@ fn resize_controls_to_client(hwnd: HWND) -> Result<(), String> {
             MoveWindow(
                 status_right,
                 left_width,
-                status_y,
-                right_width,
-                status_height,
+                status_text_y,
+                (right_width - pad).max(0),
+                status_text_height,
                 true,
             )
         }
@@ -669,16 +849,9 @@ fn resize_controls_to_client(hwnd: HWND) -> Result<(), String> {
         let edit_height = (height - top - dpi_scale(hwnd, STATUS_BAR_HEIGHT)).max(0);
         unsafe { MoveWindow(edit_hwnd, 0, top, width, edit_height, true) }
             .map_err(|error| format!("failed to resize EDIT control: {error}"))?;
+        update_edit_scrollbar(edit_hwnd);
     }
     Ok(())
-}
-
-fn new_tab_bar_layout(client_width: i32) -> (i32, i32, i32) {
-    let width = client_width.max(0);
-    let button_width = NEW_TAB_BUTTON_WIDTH.min(width);
-    let gap = NEW_TAB_BUTTON_GAP.min(width - button_width);
-    let tab_width = width - button_width - gap;
-    (tab_width, tab_width + gap, button_width)
 }
 
 fn tab_label(document: &crate::document::Document, language: settings::Language) -> String {
@@ -689,95 +862,40 @@ fn tab_label(document: &crate::document::Document, language: settings::Language)
     )
 }
 
-fn insert_tab_item(hwnd: HWND, index: usize, label: &str) -> Result<(), String> {
-    let tab_hwnd = with_state(hwnd, |state| state.tabs.tab_hwnd())
-        .flatten()
-        .ok_or_else(|| "tab control is not initialized".to_string())?;
-    let native_index = i32::try_from(index).map_err(|_| "too many tabs to insert".to_string())?;
-    let mut wide = to_wide_null(label);
-    let mut item = TCITEMW {
-        mask: TCITEMHEADERA_MASK(TCIF_TEXT.0),
-        dwState: TAB_CONTROL_ITEM_STATE(0),
-        dwStateMask: TAB_CONTROL_ITEM_STATE(0),
-        pszText: PWSTR(wide.as_mut_ptr()),
-        cchTextMax: -1,
-        iImage: -1,
-        lParam: LPARAM(0),
-    };
-    // SAFETY: `tab_hwnd` is live, `item` and `wide` remain alive for the synchronous call,
-    // and TCM_INSERTITEMW copies the tab text.
-    let result = unsafe {
-        SendMessageW(
-            tab_hwnd,
-            TCM_INSERTITEMW,
-            WPARAM(native_index as usize),
-            LPARAM(&mut item as *mut TCITEMW as isize),
-        )
-    };
-    if result.0 < 0 {
-        return Err("failed to insert native tab item".to_string());
-    }
-    Ok(())
-}
-
-fn update_tab_item(hwnd: HWND, index: usize, label: &str) -> Result<(), String> {
-    let tab_hwnd = with_state(hwnd, |state| state.tabs.tab_hwnd())
-        .flatten()
-        .ok_or_else(|| "tab control is not initialized".to_string())?;
-    let mut wide = to_wide_null(label);
-    let mut item = TCITEMW {
-        mask: TCITEMHEADERA_MASK(TCIF_TEXT.0),
-        dwState: TAB_CONTROL_ITEM_STATE(0),
-        dwStateMask: TAB_CONTROL_ITEM_STATE(0),
-        pszText: PWSTR(wide.as_mut_ptr()),
-        cchTextMax: -1,
-        iImage: -1,
-        lParam: LPARAM(0),
-    };
-    // SAFETY: `tab_hwnd` is live and both item/wide buffers remain live for this call.
-    let result = unsafe {
-        SendMessageW(
-            tab_hwnd,
-            windows::Win32::UI::Controls::TCM_SETITEMW,
-            WPARAM(index),
-            LPARAM(&mut item as *mut TCITEMW as isize),
-        )
-    };
-    if result.0 == 0 {
-        return Err("failed to update native tab item".to_string());
-    }
+fn insert_tab_item(hwnd: HWND, _index: usize, _label: &str) -> Result<(), String> {
+    refresh_tab_items(hwnd);
     Ok(())
 }
 
 fn refresh_tab_items(hwnd: HWND) {
-    let labels = with_state(hwnd, |state| {
-        state
+    let payload = with_state(hwnd, |state| {
+        let tab_hwnd = state.tabs.tab_hwnd()?;
+        let active_id = state.app.active_id();
+        let active_index = active_id.and_then(|id| {
+            state
+                .app
+                .documents()
+                .iter()
+                .position(|document| document.id() == Some(id))
+        });
+        let items = state
             .app
             .documents()
             .iter()
-            .map(|document| tab_label(document, state.settings.language))
-            .collect::<Vec<_>>()
+            .map(|document| top_bar::TabItem {
+                title: document.display_title(state.settings.language),
+                is_modified: document.is_modified(),
+            })
+            .collect::<Vec<_>>();
+        Some((tab_hwnd, items, active_index))
     })
-    .unwrap_or_default();
-    for (index, label) in labels.iter().enumerate() {
-        if let Err(error) = update_tab_item(hwnd, index, label) {
-            dialogs::show_error(hwnd, &error);
-            break;
-        }
+    .flatten();
+    if let Some((tab_hwnd, items, active_index)) = payload {
+        top_bar::set_tabs(tab_hwnd, items, active_index);
     }
 }
 
-fn select_native_tab(tab_hwnd: HWND, index: usize) -> Result<(), String> {
-    // SAFETY: IsWindow only inspects the HWND obtained from UI-owned state.
-    if !unsafe { IsWindow(tab_hwnd) }.as_bool() {
-        return Err("tab control is no longer a valid window".to_string());
-    }
-    // SAFETY: tab_hwnd is live and TCM_SETCURSEL takes no pointer arguments.
-    let _ = unsafe { SendMessageW(tab_hwnd, TCM_SETCURSEL, WPARAM(index), LPARAM(0)) };
-    // SAFETY: tab_hwnd remains live and TCM_GETCURSEL takes no pointers.
-    if unsafe { SendMessageW(tab_hwnd, TCM_GETCURSEL, WPARAM(0), LPARAM(0)) }.0 != index as isize {
-        return Err("native tab control rejected the requested selection".to_string());
-    }
+fn select_native_tab(_tab_hwnd: HWND, _index: usize) -> Result<(), String> {
     Ok(())
 }
 
@@ -795,6 +913,12 @@ fn run_message_loop(hwnd: HWND, accelerators: &Accelerators) -> Result<(), Strin
         // SAFETY: `message` is a valid writable MSG; a null HWND filter retrieves messages for
         // the current thread, and zero min/max filters request all message types.
         let result = unsafe { GetMessageW(&mut message, HWND::default(), 0, 0) };
+        crate::trace::log(|| {
+            format!(
+                "GetMessageW result={} message=0x{:X}",
+                result.0, message.message
+            )
+        });
 
         if result.0 == -1 {
             // Called immediately after GetMessageW reported an error.
@@ -832,6 +956,20 @@ fn run_message_loop(hwnd: HWND, accelerators: &Accelerators) -> Result<(), Strin
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LastDocumentCloseAction {
+    PostWindowClose,
+    KeepWindowOpen,
+}
+
+fn last_document_close_action(is_empty: bool) -> LastDocumentCloseAction {
+    if is_empty {
+        LastDocumentCloseAction::PostWindowClose
+    } else {
+        LastDocumentCloseAction::KeepWindowOpen
     }
 }
 
@@ -889,6 +1027,7 @@ fn refresh_status_bar(hwnd: HWND) {
     let Some(edit) = edit_handle(hwnd) else {
         return;
     };
+    update_edit_scrollbar(edit);
     let units = match edit_text_units(edit) {
         Ok(units) => units,
         Err(_) => return,
@@ -1216,25 +1355,6 @@ fn activate_document(
             .iter()
             .any(|(_, edit)| !unsafe { IsWindow(*edit) }.as_bool())
     {
-        let restore_error = previous_index.and_then(|previous_index| {
-            // SAFETY: the tab handle was obtained from this window's UI state; even if an EDIT
-            // handle is invalid, this selection restoration is independently guarded below.
-            if !unsafe { IsWindow(tab_hwnd) }.as_bool() {
-                return Some("tab control is no longer a valid window".to_string());
-            }
-            // SAFETY: previous_index comes from the unchanged AppState document order.
-            let _ =
-                unsafe { SendMessageW(tab_hwnd, TCM_SETCURSEL, WPARAM(previous_index), LPARAM(0)) };
-            // SAFETY: TCM_GETCURSEL takes no pointer arguments.
-            (unsafe { SendMessageW(tab_hwnd, TCM_GETCURSEL, WPARAM(0), LPARAM(0)) }.0
-                != previous_index as isize)
-                .then(|| "native tab selection could not be restored".to_string())
-        });
-        if let Some(restore_error) = restore_error {
-            return Err(format!(
-                "the selected tab or EDIT control is no longer a valid window; {restore_error}"
-            ));
-        }
         return Err("the selected tab or EDIT control is no longer a valid window".to_string());
     }
 
@@ -1305,6 +1425,7 @@ fn activate_document(
 
     apply_document_zoom(hwnd, doc_id);
     sync_word_wrap_menu(hwnd, doc_id);
+    refresh_tab_items(hwnd);
     // SAFETY: new_edit is a live child control on the current UI thread.
     let _ = unsafe { SetFocus(new_edit) };
     refresh_title(hwnd);
@@ -1644,26 +1765,22 @@ fn save_recent_files(state: &WindowState) {
 
 /// Rebuild the Open Recent submenu from the current history.
 fn sync_recent_menu(hwnd: HWND) {
-    let (labels, language): (Vec<String>, settings::Language) = with_state(hwnd, |state| {
+    let (labels, language, menu_bar) = with_state(hwnd, |state| {
         let labels = state
             .recent
             .paths()
             .iter()
             .map(|path| path.display().to_string())
             .collect();
-        (labels, state.settings.language)
+        (labels, state.settings.language, state.menu_bar)
     })
-    .unwrap_or_default();
-    // SAFETY: `hwnd` is the live main window. GetMenu takes no pointers and returns the menu bar
-    // that the window owns, or null.
-    let menu_bar = unsafe { GetMenu(hwnd) };
+    .unwrap_or((Vec::new(), settings::Language::default(), HMENU::default()));
     if menu_bar.0.is_null() {
         return;
     }
     if let Err(error) = menu::refresh_recent_menu(menu_bar, &labels, language) {
         dialogs::show_error(hwnd, &error);
     }
-    let _ = unsafe { DrawMenuBar(hwnd) };
 }
 
 fn send_to_edit(hwnd: HWND, message: u32) {
@@ -1801,8 +1918,9 @@ fn apply_document_zoom(hwnd: HWND, doc_id: crate::document::DocumentId) {
 
 /// Refresh the zoom caption in View → Zoom. Errors are ignored: the menu text is informational.
 fn sync_zoom_menu(hwnd: HWND, percent: u16) {
-    // SAFETY: GetMenu takes no pointers and returns the menu bar owned by the window, or null.
-    let menu_bar = unsafe { GetMenu(hwnd) };
+    let Some(menu_bar) = with_state(hwnd, |state| state.menu_bar) else {
+        return;
+    };
     if menu_bar.0.is_null() {
         return;
     }
@@ -1960,17 +2078,15 @@ fn edit_is_modified(edit: HWND) -> bool {
 
 /// Show whether word wrap is on for `doc_id` in the View menu.
 fn sync_word_wrap_menu(hwnd: HWND, doc_id: crate::document::DocumentId) {
-    let Some(wrap) = with_state(hwnd, |state| {
+    let Some((wrap, menu_bar)) = with_state(hwnd, |state| {
         state
             .app
             .document(doc_id)
-            .map(|document| document.word_wrap())
+            .map(|document| (document.word_wrap(), state.menu_bar))
     })
     .flatten() else {
         return;
     };
-    // SAFETY: GetMenu takes no pointers and returns the menu bar owned by the window, or null.
-    let menu_bar = unsafe { GetMenu(hwnd) };
     if menu_bar.0.is_null() {
         return;
     }
@@ -2307,72 +2423,16 @@ fn delete_word(hwnd: HWND, direction: WordDeleteDirection) {
 }
 
 fn rebuild_native_tabs(hwnd: HWND) -> Result<(), String> {
-    let (tab_hwnd, labels, active_index) = with_state(hwnd, |state| {
-        let labels = state
-            .app
-            .documents()
-            .iter()
-            .map(|document| tab_label(document, state.settings.language))
-            .collect::<Vec<_>>();
-        let active_index = state.app.active_id().and_then(|active_id| {
-            state
-                .app
-                .documents()
-                .iter()
-                .position(|document| document.id() == Some(active_id))
-        });
-        (state.tabs.tab_hwnd(), labels, active_index)
-    })
-    .ok_or_else(|| "window state is not initialized".to_string())?;
-    let tab_hwnd = tab_hwnd.ok_or_else(|| "tab control is not initialized".to_string())?;
-
-    // SAFETY: tab_hwnd is the live tab control; TCM_GETITEMCOUNT takes no pointers.
-    let item_count = unsafe { SendMessageW(tab_hwnd, TCM_GETITEMCOUNT, WPARAM(0), LPARAM(0)) };
-    // SAFETY: tab_hwnd is live and TCM_DELETEALLITEMS takes no pointers. An already-empty
-    // control needs no clearing and some implementations report FALSE for that no-op.
-    if item_count.0 > 0
-        && unsafe { SendMessageW(tab_hwnd, TCM_DELETEALLITEMS, WPARAM(0), LPARAM(0)) }.0 == 0
-    {
-        return Err("failed to clear native tabs during recovery".to_string());
-    }
-    for (index, label) in labels.iter().enumerate() {
-        insert_tab_item(hwnd, index, label)?;
-    }
-    if let Some(active_index) = active_index {
-        // SAFETY: tab_hwnd is live and active_index is derived from AppState order.
-        let _ = unsafe { SendMessageW(tab_hwnd, TCM_SETCURSEL, WPARAM(active_index), LPARAM(0)) };
-        // SAFETY: TCM_GETCURSEL takes no pointer arguments.
-        if unsafe { SendMessageW(tab_hwnd, TCM_GETCURSEL, WPARAM(0), LPARAM(0)) }.0
-            != active_index as isize
-        {
-            return Err("failed to restore the active native tab".to_string());
-        }
-    }
+    refresh_tab_items(hwnd);
     Ok(())
 }
 
 fn restore_document_after_close_failure(
     hwnd: HWND,
-    index: usize,
+    _index: usize,
     active_id: Option<crate::document::DocumentId>,
 ) -> Result<(), String> {
-    let restore = match with_state(hwnd, |state| {
-        state
-            .app
-            .documents()
-            .get(index)
-            .map(|document| tab_label(document, state.settings.language))
-    })
-    .flatten()
-    {
-        Some(label) => insert_tab_item(hwnd, index, &label),
-        None => rebuild_native_tabs(hwnd),
-    };
-    if let Err(insert_error) = restore {
-        rebuild_native_tabs(hwnd).map_err(|rebuild_error| {
-            format!("{insert_error}; additionally failed to rebuild tabs: {rebuild_error}")
-        })?;
-    }
+    refresh_tab_items(hwnd);
     if let Some(active_id) = active_id {
         activate_document(hwnd, Some(active_id), active_id)?;
     }
@@ -2430,17 +2490,7 @@ fn close_document_by_id(hwnd: HWND, doc_id: crate::document::DocumentId) {
         return;
     }
 
-    // TCM_DELETEITEM returns FALSE on failure. Keep the model and HWND mapping untouched
-    // unless the native tab item was removed successfully.
-    // SAFETY: tab_hwnd is live and index is derived from the current AppState order.
-    if unsafe { SendMessageW(tab_hwnd, TCM_DELETEITEM, WPARAM(index), LPARAM(0)) }.0 == 0 {
-        dialogs::show_error(hwnd, "The native tab control refused to remove the tab.");
-        return;
-    }
-
-    // Destroy only after the native item is gone. If this fails, restore the item and retain
-    // the document/control association so the user can retry without losing the document.
-    // SAFETY: edit is the registered child control whose native tab was just removed.
+    // SAFETY: edit is the registered child control for this document.
     if let Err(destroy_error) = unsafe { DestroyWindow(edit) } {
         let restore_result = restore_document_after_close_failure(hwnd, index, active_id);
         match restore_result {
@@ -2488,15 +2538,16 @@ fn close_document_by_id(hwnd: HWND, doc_id: crate::document::DocumentId) {
     };
 
     let (new_active, is_empty) = close_result;
-    if is_empty {
-        let hinstance = match unsafe { GetModuleHandleW(None) } {
-            Ok(instance) => HINSTANCE(instance.0),
-            Err(error) => {
-                dialogs::show_error(hwnd, &format!("failed to get module handle: {error}"));
-                return;
-            }
-        };
-        let _ = add_document_tab(hwnd, hinstance, Document::new());
+    if last_document_close_action(is_empty) == LastDocumentCloseAction::PostWindowClose {
+        // Closing the last tab closes the window, as Windows Notepad does. The document's own
+        // save/discard/cancel answer was already taken above, and no document remains.
+        // SAFETY: `hwnd` is the live main window; PostMessageW only queues the message.
+        if let Err(error) = unsafe { PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0)) } {
+            dialogs::show_error(
+                hwnd,
+                &format!("failed to request the window close: {error}"),
+            );
+        }
     } else if let Some(active_id) = new_active {
         if let Err(error) = activate_document(hwnd, Some(active_id), active_id) {
             match rebuild_native_tabs(hwnd)
@@ -2525,20 +2576,12 @@ fn close_active_tab(hwnd: HWND) {
     }
 }
 
-fn handle_tab_selection(hwnd: HWND) {
-    let Some(tab_hwnd) = with_state(hwnd, |state| state.tabs.tab_hwnd()).flatten() else {
-        return;
-    };
-    // SAFETY: tab_hwnd is live and TCM_GETCURSEL takes no pointers.
-    let result = unsafe { SendMessageW(tab_hwnd, TCM_GETCURSEL, WPARAM(0), LPARAM(0)) };
-    if result.0 < 0 {
-        return;
-    }
+fn select_tab_by_index(hwnd: HWND, index: usize) {
     let doc_id = with_state(hwnd, |state| {
         state
             .app
             .documents()
-            .get(result.0 as usize)
+            .get(index)
             .and_then(|document| document.id())
     })
     .flatten();
@@ -2584,9 +2627,14 @@ fn open_settings(hwnd: HWND) {
     if updated == current {
         return;
     }
-    let Some((path, find_bar)) = with_state(hwnd, |state| {
+    let Some((path, find_bar, menu_bar, menu_bar_hwnd)) = with_state(hwnd, |state| {
         state.settings = updated;
-        (state.settings_path.clone(), state.find_bar)
+        (
+            state.settings_path.clone(),
+            state.find_bar,
+            state.menu_bar,
+            state.menu_bar_hwnd,
+        )
     }) else {
         return;
     };
@@ -2594,12 +2642,11 @@ fn open_settings(hwnd: HWND) {
     refresh_tab_items(hwnd);
     refresh_title(hwnd);
     refresh_status_bar(hwnd);
-    let menu_bar = unsafe { GetMenu(hwnd) };
+    sync_menu_bar_labels(menu_bar_hwnd, updated.language);
     if !menu_bar.0.is_null() {
         if let Err(error) = menu::apply_language(menu_bar, updated.language) {
             dialogs::show_error(hwnd, &error);
         }
-        let _ = unsafe { DrawMenuBar(hwnd) };
     }
     if let Some(path) = path {
         if let Err(error) = settings::save(&path, &updated) {
@@ -2714,9 +2761,6 @@ fn classify_command_message(wparam: WPARAM, lparam: LPARAM) -> WindowCommand {
             return WindowCommand::FindBar(button);
         }
     }
-    if id == NEW_TAB_BUTTON_ID && notification == BN_CLICKED && lparam.0 != 0 {
-        return WindowCommand::Command(Command::New);
-    }
     if notification == EN_CHANGE && id == EDIT_CONTROL_ID && lparam.0 != 0 {
         return WindowCommand::EditChanged(HWND(lparam.0 as *mut c_void));
     }
@@ -2770,8 +2814,92 @@ unsafe extern "system" fn window_proc(
     handle_window_message(hwnd, msg, wparam, lparam)
 }
 
+fn open_top_menu(hwnd: HWND, index: usize) {
+    let Some((menu_bar, menu_bar_hwnd)) =
+        with_state(hwnd, |state| (state.menu_bar, state.menu_bar_hwnd))
+    else {
+        return;
+    };
+    if menu_bar.0.is_null() {
+        return;
+    }
+    // SAFETY: `menu_bar` is owned by `WindowState` and `index` is 0..=2.
+    let submenu = unsafe { GetSubMenu(menu_bar, index as i32) };
+    if submenu.0.is_null() {
+        return;
+    }
+    let Some(anchor) = top_bar::menu_popup_anchor(menu_bar_hwnd, index) else {
+        return;
+    };
+    top_bar::set_active_menu_item(menu_bar_hwnd, Some(index));
+    // SAFETY: `submenu` is live, `hwnd` receives WM_COMMAND from TrackPopupMenuEx, and
+    // `anchor` is in screen coordinates.
+    let _ = unsafe {
+        TrackPopupMenuEx(
+            submenu,
+            (TPM_LEFTALIGN | TPM_TOPALIGN).0,
+            anchor.x,
+            anchor.y,
+            hwnd,
+            None,
+        )
+    };
+    top_bar::set_active_menu_item(menu_bar_hwnd, None);
+}
+
+#[allow(unreachable_patterns, unused_variables, non_snake_case)]
 fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
+        top_bar::WM_APP_TAB_SELECT => {
+            select_tab_by_index(hwnd, wparam.0);
+            LRESULT(0)
+        }
+        top_bar::WM_APP_TAB_CLOSE => {
+            let doc_id = with_state(hwnd, |state| {
+                state
+                    .app
+                    .documents()
+                    .get(wparam.0)
+                    .and_then(|document| document.id())
+            })
+            .flatten();
+            if let Some(doc_id) = doc_id {
+                close_document_by_id(hwnd, doc_id);
+            }
+            LRESULT(0)
+        }
+        top_bar::WM_APP_NEW_TAB => {
+            handle_command(hwnd, Command::New);
+            refresh_status_bar(hwnd);
+            LRESULT(0)
+        }
+        top_bar::WM_APP_MENU_OPEN => {
+            open_top_menu(hwnd, wparam.0);
+            LRESULT(0)
+        }
+        WM_SYSCHAR => {
+            let pressed = char::from_u32(wparam.0 as u32).and_then(|ch| ch.to_uppercase().next());
+            let matched = pressed.and_then(|ch| {
+                let language =
+                    with_state(hwnd, |state| state.settings.language).unwrap_or_default();
+                [
+                    crate::i18n::Text::MenuFile,
+                    crate::i18n::Text::MenuEdit,
+                    crate::i18n::Text::MenuView,
+                ]
+                .into_iter()
+                .position(|key| {
+                    top_bar::mnemonic_char(crate::i18n::text(language, key)) == Some(ch)
+                })
+            });
+            if let Some(index) = matched {
+                open_top_menu(hwnd, index);
+                LRESULT(0)
+            } else {
+                // SAFETY: forward unhandled Alt+key combinations to DefWindowProcW.
+                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+            }
+        }
         // EDIT controls (and the static/disabled variant) ask their parent for text and
         // background colors here. Return the owned class brush, never a temporary GDI object.
         WM_CTLCOLOREDIT | WM_CTLCOLORSTATIC => {
@@ -2783,17 +2911,150 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
                 })
                 .unwrap_or(false);
                 if is_status_bar {
-                    theme::color_status_control(HDC(wparam.0 as *mut c_void));
-                } else {
-                    theme::color_edit_control(HDC(wparam.0 as *mut c_void));
+                    let hdc = HDC(wparam.0 as *mut c_void);
+                    theme::color_status_control(hdc);
+                    return LRESULT(theme::solid_brush(hdc, theme::STATUS_BAR_COLOR).0 as isize);
                 }
+                theme::color_edit_control(HDC(wparam.0 as *mut c_void));
                 return LRESULT(brush.0 as isize);
             }
             // SAFETY: `hwnd` is the live window receiving this message; if the class brush is
             // unexpectedly unavailable, let the default procedure provide fallback colors.
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
+        WM_NCHITTEST => {
+            // The frame is extended into the client area, so DWM draws the native minimize,
+            // maximize and close buttons over the tab row and hit-tests them. DWM only does
+            // that when it sees this message first; otherwise every click on the buttons is
+            // reported as client area and the buttons never act.
+            let mut dwm_result = LRESULT(0);
+            // SAFETY: `hwnd`, `wparam` and `lparam` are the values this message was delivered
+            // with, and `dwm_result` is a writable LRESULT that DWM fills only when it returns TRUE.
+            let handled =
+                unsafe { DwmDefWindowProc(hwnd, msg, wparam, lparam, &mut dwm_result) }.as_bool();
+            crate::trace::log(|| {
+                format!(
+                    "WM_NCHITTEST point=({},{}) dwm_handled={handled} dwm_result={} maximized={}",
+                    (lparam.0 & 0xFFFF) as i16,
+                    ((lparam.0 >> 16) & 0xFFFF) as i16,
+                    dwm_result.0,
+                    // SAFETY: `hwnd` is the live main window.
+                    unsafe { IsZoomed(hwnd) }.as_bool()
+                )
+            });
+            if unsafe { IsZoomed(hwnd) }.as_bool() {
+                let mut window = RECT::default();
+                // SAFETY: `hwnd` is the live top-level window and `window` is writable.
+                let _ = unsafe {
+                    windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut window)
+                };
+                let point_x = (lparam.0 & 0xFFFF) as i16 as i32;
+                let point_y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                if let Some(hit) = maximized_caption_hit(
+                    point_x,
+                    point_y,
+                    &window,
+                    caption_buttons_width(hwnd),
+                    dpi_scale(hwnd, top_bar::TAB_BAR_HEIGHT),
+                ) {
+                    return hit;
+                }
+            }
+            if handled {
+                return dwm_result;
+            }
+            // SAFETY: `hwnd` is the live window receiving this message; the default procedure
+            // classifies the remaining points (borders, caption, client area).
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        WM_NCLBUTTONDOWN | WM_NCLBUTTONUP => {
+            crate::trace::log(|| {
+                format!(
+                    "{} hit=0x{:X}",
+                    if msg == WM_NCLBUTTONDOWN {
+                        "WM_NCLBUTTONDOWN"
+                    } else {
+                        "WM_NCLBUTTONUP"
+                    },
+                    wparam.0
+                )
+            });
+            // SAFETY: `hwnd` is the live window receiving this message; the default procedure
+            // performs the caption button action (minimize, maximize/restore, close).
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        WM_NCCALCSIZE => {
+            if lparam.0 == 0 {
+                return LRESULT(0);
+            }
+            let dpi = unsafe { GetDpiForWindow(hwnd) };
+            let frame_x = unsafe { GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) }
+                + unsafe { GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) };
+            let frame_y = unsafe { GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) }
+                + unsafe { GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) };
+            let maximized = unsafe { IsZoomed(hwnd) }.as_bool();
+            let adjust = |rect: &mut RECT| {
+                // Keep the native resizable frame on the sides and bottom. The top edge
+                // becomes client area so the tab row occupies the caption strip below the
+                // native buttons; maximized windows are inset on top to stay on-screen.
+                rect.left += frame_x;
+                rect.right -= frame_x;
+                rect.bottom -= frame_y;
+                if maximized {
+                    // A maximized window's proposed rect extends past the monitor; inset the
+                    // top so the extended client area stays on-screen.
+                    rect.top += frame_y;
+                }
+            };
+            if wparam.0 != 0 {
+                // SAFETY: wParam TRUE means lParam is a live NCCALCSIZE_PARAMS for this
+                // message; rgrc[0] receives the adjusted client rectangle.
+                let params = unsafe { &mut *(lparam.0 as *mut NCCALCSIZE_PARAMS) };
+                adjust(&mut params.rgrc[0]);
+            } else {
+                // SAFETY: wParam FALSE means lParam is a live RECT for this message, updated
+                // in place and returned to the system as the new client rectangle.
+                let rect = unsafe { &mut *(lparam.0 as *mut RECT) };
+                adjust(rect);
+            }
+            LRESULT(0)
+        }
+        WM_PAINT => {
+            let mut paint = PAINTSTRUCT::default();
+            // SAFETY: `hwnd` is live and `paint` is a writable PAINTSTRUCT; EndPaint matches.
+            let hdc = unsafe { BeginPaint(hwnd, &mut paint) };
+            if !hdc.is_invalid() {
+                let mut client = RECT::default();
+                let _ = unsafe { GetClientRect(hwnd, &mut client) };
+                let status_height = dpi_scale(hwnd, STATUS_BAR_HEIGHT);
+                let separator = dpi_scale(hwnd, 1).max(1);
+                let strip = RECT {
+                    left: client.left,
+                    top: (client.bottom - status_height).max(client.top),
+                    right: client.right,
+                    bottom: client.bottom,
+                };
+                theme::fill_solid_rect(hdc, &strip, theme::STATUS_BAR_COLOR);
+                let line = RECT {
+                    bottom: (strip.top + separator).min(strip.bottom),
+                    ..strip
+                };
+                theme::fill_solid_rect(hdc, &line, theme::BORDER_COLOR);
+                // SAFETY: `hdc` came from BeginPaint for `hwnd` and `paint`.
+                let _ = unsafe { EndPaint(hwnd, &paint) };
+            }
+            LRESULT(0)
+        }
         WM_SIZE => {
+            crate::trace::log(|| {
+                format!(
+                    "WM_SIZE client={}x{} maximized={}",
+                    lparam.0 & 0xFFFF,
+                    (lparam.0 >> 16) & 0xFFFF,
+                    // SAFETY: `hwnd` is the live main window.
+                    unsafe { IsZoomed(hwnd) }.as_bool()
+                )
+            });
             // A resize failure inside the window procedure cannot be returned to a caller;
             // keep running with the controls at their previous bounds.
             let _ = resize_controls_to_client(hwnd);
@@ -2817,6 +3078,7 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
                 )
             };
             let _ = resize_controls_to_client(hwnd);
+            extend_caption_frame(hwnd);
             LRESULT(0)
         }
         WM_SETFOCUS => {
@@ -2839,23 +3101,21 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             }
         }
         WM_COMMAND => handle_command_message(hwnd, msg, wparam, lparam),
-        WM_NOTIFY if lparam.0 != 0 => {
-            // SAFETY: non-null lparam points to the NMHDR supplied by the control for WM_NOTIFY.
-            let notification = unsafe { &*(lparam.0 as *const NMHDR) };
-            let tab_hwnd = with_state(hwnd, |state| state.tabs.tab_hwnd()).flatten();
-            if tab_hwnd == Some(notification.hwndFrom)
-                && notification.idFrom == TAB_CONTROL_ID
-                && notification.code == TCN_SELCHANGE
-            {
-                handle_tab_selection(hwnd);
-                LRESULT(0)
-            } else {
-                // SAFETY: this notification does not belong to the tab control; preserve normal
-                // default handling for any other current or future child notification.
-                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
-            }
+        WM_SYSCOMMAND => {
+            crate::trace::log(|| {
+                format!(
+                    "WM_SYSCOMMAND cmd=0x{:X} maximized={}",
+                    wparam.0 & 0xFFF0,
+                    // SAFETY: `hwnd` is the live main window.
+                    unsafe { IsZoomed(hwnd) }.as_bool()
+                )
+            });
+            // Let DefWindowProcW handle minimize/maximize/close properly;
+            // the existing WM_CLOSE handler will run its modified-document check when SC_CLOSE is used.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         WM_CLOSE => {
+            crate::trace::log(|| format!("WM_CLOSE hwnd=0x{:X}", hwnd.0 as usize));
             let modified_ids = with_state(hwnd, |state| {
                 state
                     .app
@@ -2903,6 +3163,10 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             }
         }
         WM_DESTROY => {
+            crate::trace::log(|| {
+                format!("WM_DESTROY hwnd=0x{:X} PostQuitMessage=0", hwnd.0 as usize)
+            });
+            save_window_placement(hwnd);
             // SAFETY: No arguments or pointers are needed; PostQuitMessage only posts WM_QUIT
             // to the current UI thread's message queue. Windows destroys the child EDIT
             // control and attached menu automatically as part of destroying the parent window.
@@ -2910,6 +3174,7 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             LRESULT(0)
         }
         WM_NCDESTROY => {
+            crate::trace::log(|| format!("WM_NCDESTROY hwnd=0x{:X}", hwnd.0 as usize));
             // SAFETY: `hwnd` is being destroyed; retrieve and clear the Box pointer stored in
             // GWLP_USERDATA so it is freed exactly once and never used after destruction.
             let raw = unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) };
@@ -2934,19 +3199,54 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
 mod tests {
     use super::{
         apply_edit_change, classify_command_message, ctrl_wheel_delta, edit_styles_are_exclusive,
-        new_tab_bar_layout, scale_for_dpi, word_delete_range, WindowCommand, WordDeleteDirection,
-        EDIT_CONTROL_ID, NEW_TAB_BUTTON_ID,
+        last_document_close_action, maximized_caption_hit, scale_for_dpi, word_delete_range,
+        LastDocumentCloseAction, WindowCommand, WordDeleteDirection, EDIT_CONTROL_ID,
     };
     use crate::app::AppState;
     use crate::document::Document;
     use crate::menu::Command;
     use crate::tabs::TabsState;
     use std::path::PathBuf;
-    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::Foundation::{LPARAM, RECT, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::EN_CHANGE;
+
+    #[test]
+    fn last_document_close_posts_window_close_only_when_empty() {
+        assert_eq!(
+            last_document_close_action(true),
+            LastDocumentCloseAction::PostWindowClose
+        );
+        assert_eq!(
+            last_document_close_action(false),
+            LastDocumentCloseAction::KeepWindowOpen
+        );
+    }
 
     fn units(text: &str) -> Vec<u16> {
         text.encode_utf16().collect()
+    }
+
+    #[test]
+    fn maximized_caption_hit_maps_the_three_buttons() {
+        let window = RECT {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
+        assert_eq!(
+            maximized_caption_hit(1785, 10, &window, 138, 38).map(|hit| hit.0),
+            Some(8)
+        );
+        assert_eq!(
+            maximized_caption_hit(1831, 10, &window, 138, 38).map(|hit| hit.0),
+            Some(9)
+        );
+        assert_eq!(
+            maximized_caption_hit(1900, 10, &window, 138, 38).map(|hit| hit.0),
+            Some(20)
+        );
+        assert!(maximized_caption_hit(1700, 10, &window, 138, 38).is_none());
     }
 
     fn fake_hwnd(id: usize) -> windows::Win32::Foundation::HWND {
@@ -3006,30 +3306,6 @@ mod tests {
             &[(active_edit, visible_style), (inactive_edit, visible_style)],
             active_edit
         ));
-    }
-
-    #[test]
-    fn new_tab_button_click_routes_to_existing_new_command() {
-        assert_eq!(
-            classify_command_message(WPARAM(NEW_TAB_BUTTON_ID), LPARAM(201)),
-            WindowCommand::Command(Command::New)
-        );
-        assert_eq!(
-            classify_command_message(WPARAM(NEW_TAB_BUTTON_ID | (1 << 16)), LPARAM(201)),
-            WindowCommand::Unhandled
-        );
-        assert_eq!(
-            classify_command_message(WPARAM(NEW_TAB_BUTTON_ID), LPARAM(0)),
-            WindowCommand::Unhandled
-        );
-    }
-
-    #[test]
-    fn new_tab_bar_layout_reserves_button_space_at_right_edge() {
-        assert_eq!(new_tab_bar_layout(800), (758, 764, 36));
-        assert_eq!(new_tab_bar_layout(34), (0, 0, 34));
-        assert_eq!(new_tab_bar_layout(20), (0, 0, 20));
-        assert_eq!(new_tab_bar_layout(0), (0, 0, 0));
     }
 
     #[test]

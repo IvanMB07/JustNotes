@@ -4,12 +4,13 @@ use std::ffi::c_void;
 use std::mem::size_of;
 
 use windows::core::{w, Error, PCWSTR};
-use windows::Win32::Foundation::{BOOL, COLORREF, HWND};
+use windows::Win32::Foundation::{BOOL, COLORREF, HWND, RECT};
 use windows::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE,
 };
 use windows::Win32::Graphics::Gdi::{
-    CreateSolidBrush, DeleteObject, SetBkColor, SetBkMode, SetTextColor, HBRUSH, HDC, OPAQUE,
+    CreateSolidBrush, DeleteObject, FillRect, GetStockObject, SetBkColor, SetBkMode,
+    SetDCBrushColor, SetTextColor, DC_BRUSH, HBRUSH, HDC, OPAQUE,
 };
 use windows::Win32::UI::Controls::SetWindowTheme;
 
@@ -22,15 +23,32 @@ pub const fn colorref(r: u8, g: u8, b: u8) -> COLORREF {
 pub const BACKGROUND_COLOR: COLORREF = colorref(0x19, 0x1B, 0x20);
 /// Raised surface used by the tab strip and secondary chrome (`#22252B`).
 pub const SURFACE_COLOR: COLORREF = colorref(0x22, 0x25, 0x2B);
+/// Active tab surface, slightly lighter than the main background (`#252830`).
+pub const TAB_ACTIVE_COLOR: COLORREF = colorref(0x25, 0x28, 0x30);
+/// Subtle hover fill for tab close buttons and pressed states (`#363A44`).
+pub const HOVER_SURFACE_COLOR: COLORREF = colorref(0x36, 0x3A, 0x44);
 /// Subtle separators and inactive outlines (`#30343C`).
 pub const BORDER_COLOR: COLORREF = colorref(0x30, 0x34, 0x3C);
 /// Muted labels and secondary metadata (`#9298A3`).
 pub const MUTED_TEXT_COLOR: COLORREF = colorref(0x92, 0x98, 0xA3);
+/// Secondary light gray text for menu bar items (`#C8CDD6`).
+pub const MENU_TEXT_COLOR: COLORREF = colorref(0xC8, 0xCD, 0xD6);
 /// Orange accent (`#FF7B1D`) for selected states and small highlights.
 pub const ACCENT_COLOR: COLORREF = colorref(0xFF, 0x7B, 0x1D);
 /// Soft white text (`#ECEEF2`).
 pub const TEXT_COLOR: COLORREF = colorref(0xEC, 0xEE, 0xF2);
-
+/// Status bar surface, slightly lifted from the editor background (`#1F2228`).
+pub const STATUS_BAR_COLOR: COLORREF = colorref(0x1F, 0x22, 0x28);
+/// Recessed input-field surface inside dialogs (`#14161A`).
+pub const FIELD_BACKGROUND_COLOR: COLORREF = colorref(0x14, 0x16, 0x1A);
+/// Neutral secondary button fill (`#282C34`).
+pub const BUTTON_COLOR: COLORREF = colorref(0x28, 0x2C, 0x34);
+/// Pressed secondary button fill (`#1E2128`).
+pub const BUTTON_PRESSED_COLOR: COLORREF = colorref(0x1E, 0x21, 0x28);
+/// Hover fill for the orange primary button (`#FF9142`).
+pub const ACCENT_HOVER_COLOR: COLORREF = colorref(0xFF, 0x91, 0x42);
+/// Pressed fill for the orange primary button (`#E0680F`).
+pub const ACCENT_PRESSED_COLOR: COLORREF = colorref(0xE0, 0x68, 0x0F);
 // Windows 10 version 1809 used attribute 19 before the documented value 20 was available.
 const DWMWA_USE_IMMERSIVE_DARK_MODE_PRE_20H1: i32 = 19;
 
@@ -80,13 +98,51 @@ pub fn color_edit_control(hdc: HDC) {
     }
 }
 
-/// Configure the status bar's device context with muted metadata text on charcoal.
+/// Configure the status bar's device context with muted metadata text on its own surface.
 pub fn color_status_control(hdc: HDC) {
     // SAFETY: hdc is a valid device context supplied by Windows while painting the STATIC child.
     unsafe {
         SetTextColor(hdc, MUTED_TEXT_COLOR);
+        SetBkColor(hdc, STATUS_BAR_COLOR);
+        let _ = SetBkMode(hdc, OPAQUE);
+    }
+}
+
+/// Configure a dialog text field's device context with light text on a recessed surface.
+pub fn color_field_control(hdc: HDC) {
+    // SAFETY: hdc is a valid device context supplied by Windows while painting the EDIT child.
+    unsafe {
+        SetTextColor(hdc, TEXT_COLOR);
+        SetBkColor(hdc, FIELD_BACKGROUND_COLOR);
+        let _ = SetBkMode(hdc, OPAQUE);
+    }
+}
+
+/// Configure a dialog label's device context with primary text on the dialog background.
+pub fn color_dialog_label(hdc: HDC) {
+    // SAFETY: hdc is a valid device context supplied by Windows while painting the STATIC child.
+    unsafe {
+        SetTextColor(hdc, TEXT_COLOR);
         SetBkColor(hdc, BACKGROUND_COLOR);
         let _ = SetBkMode(hdc, OPAQUE);
+    }
+}
+
+/// Return the shared stock brush configured for `color` on `hdc`, without allocating a GDI object.
+pub fn solid_brush(hdc: HDC, color: COLORREF) -> HBRUSH {
+    // SAFETY: hdc is a valid DC and DC_BRUSH is a system stock brush whose color is per-DC.
+    unsafe {
+        let _ = SetDCBrushColor(hdc, color);
+        HBRUSH(GetStockObject(DC_BRUSH).0)
+    }
+}
+
+/// Fill `rect` on `hdc` with a solid `color`.
+pub fn fill_solid_rect(hdc: HDC, rect: &RECT, color: COLORREF) {
+    let brush = solid_brush(hdc, color);
+    // SAFETY: hdc is a valid DC, rect is readable, and the brush is the shared stock brush.
+    unsafe {
+        let _ = FillRect(hdc, rect, brush);
     }
 }
 
