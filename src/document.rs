@@ -492,20 +492,14 @@ mod tests {
     #[test]
     fn window_title_reflects_name_and_modified_state() {
         let mut doc = Document::new();
-        assert_eq!(
-            doc.window_title(Language::English),
-            "Untitled - JustNotes"
-        );
+        assert_eq!(doc.window_title(Language::English), "Untitled - JustNotes");
         assert_eq!(
             doc.window_title(Language::Spanish),
             "Sin título - JustNotes"
         );
 
         doc.set_modified(true);
-        assert_eq!(
-            doc.window_title(Language::English),
-            "*Untitled - JustNotes"
-        );
+        assert_eq!(doc.window_title(Language::English), "*Untitled - JustNotes");
         assert_eq!(
             doc.window_title(Language::Spanish),
             "*Sin título - JustNotes"
