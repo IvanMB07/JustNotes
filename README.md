@@ -21,6 +21,8 @@ Its goal is a focused, classic Notepad-like workflow: documents, tabs, file oper
 - Native multiline `EDIT` control for text editing.
 - Integrated fixed dark editor palette: charcoal `#191B20`, soft white `#ECEEF2`, orange accent `#FF7B1D`.
 - DWM dark title-bar request with graceful system fallback.
+- Embedded Windows application manifest with Per-Monitor V2 DPI awareness and native Common Controls v6.
+- DPI-change handling for monitor transitions and scaled tab/status/editor layout metrics.
 - Native File/Edit/Help menus, keyboard accelerators and common Open/Save As dialogs.
 - New, Open, Save, Save As, Exit, Undo, Cut, Copy, Paste and Select All commands.
 - UTF-8 file read/write, including preservation of an optional UTF-8 BOM; unsupported UTF-16 BOMs and invalid UTF-8 are reported explicitly.
@@ -42,7 +44,7 @@ Phase 2 is implemented in the current `feature/multiple-document-tabs` line. The
 - Optional status bar.
 - Configurable fonts, themes and accent colors.
 - Persisted preferences and window geometry.
-- Application icon, Windows manifest and Per-Monitor V2 DPI validation.
+- Manual Per-Monitor V2 validation across monitors and Windows scaling factors.
 - Performance measurements against Windows Notepad.
 
 The classic Win32 `EDIT` control does not provide redo. Redo is intentionally disabled rather than simulated.
