@@ -3,11 +3,12 @@
 use std::ffi::c_void;
 use std::mem::size_of;
 
-use windows::core::Error;
+use windows::core::{w, Error, PCWSTR};
 use windows::Win32::Foundation::{BOOL, COLORREF, HWND};
 use windows::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE,
 };
+use windows::Win32::UI::Controls::SetWindowTheme;
 use windows::Win32::Graphics::Gdi::{
     CreateSolidBrush, DeleteObject, SetBkColor, SetBkMode, SetTextColor, HBRUSH, HDC, OPAQUE,
 };
@@ -77,6 +78,16 @@ pub fn color_edit_control(hdc: HDC) {
         SetBkColor(hdc, BACKGROUND_COLOR);
         let _ = SetBkMode(hdc, OPAQUE);
     }
+}
+
+/// Apply the Windows dark-mode visual style to a common control.
+///
+/// The control keeps its native Win32 implementation; this only selects the dark themed
+/// renderer supplied by the operating system. Older Windows builds may ignore the theme name.
+pub fn apply_dark_control(hwnd: HWND) {
+    // SAFETY: hwnd is a live child control on the UI thread. SetWindowTheme copies both
+    // null-terminated theme strings during the call and does not retain their pointers.
+    let _ = unsafe { SetWindowTheme(hwnd, w!("DarkMode_Explorer"), PCWSTR::null()) };
 }
 
 /// Request the native dark title bar on supported Windows versions.
