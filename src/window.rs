@@ -395,11 +395,9 @@ fn setup_window(
     // creating an empty Untitled tab and opening the file in a second tab.
     let mut initial_document = match initial_file {
         Some(path) => match read_text_file(path) {
-            Ok(loaded) => Document::from_loaded(
-                path.to_path_buf(),
-                loaded.content,
-                loaded.encoding,
-            ),
+            Ok(loaded) => {
+                Document::from_loaded(path.to_path_buf(), loaded.content, loaded.encoding)
+            }
             Err(error) => {
                 dialogs::show_error(hwnd, &error.to_string());
                 Document::new()
