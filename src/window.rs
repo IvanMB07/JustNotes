@@ -22,7 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
     GetClassLongPtrW, GetClientRect, GetMenu, GetMessageW, GetWindowLongPtrW, IsWindow,
     LoadCursorW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SendMessageW,
-    SetMenu, SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateAcceleratorW,
+    DrawMenuBar, SetMenu, SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateAcceleratorW,
     TranslateMessage, UnregisterClassW, BN_CLICKED, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT,
     EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_NOHIDESEL, ES_WANTRETURN,
     GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, IDC_ARROW, MSG, SW_HIDE, SW_SHOWNORMAL,
@@ -281,6 +281,7 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
     let new_tab_button_hwnd = create_new_tab_button(hwnd, hinstance)?;
     let find_bar = find_bar::create(hwnd, hinstance, settings.language)?;
     let menu_bar = menu::create_menu_bar()?;
+    menu::apply_language(menu_bar, settings.language)?;
     // SAFETY: `hwnd` is the live main window and `menu_bar` is a valid owned menu handle.
     // On success the window owns the menu; on failure ownership remains with this function.
     if let Err(error) = unsafe { SetMenu(hwnd, menu_bar) } {
@@ -1461,24 +1462,20 @@ fn save_recent_files(state: &WindowState) {
 
 /// Rebuild the Open Recent submenu from the current history.
 fn sync_recent_menu(hwnd: HWND) {
-    let labels: Vec<String> = with_state(hwnd, |state| {
-        state
-            .recent
-            .paths()
-            .iter()
-            .map(|path| path.display().to_string())
-            .collect()
-    })
-    .unwrap_or_default();
+    let (labels, language): (Vec<String>, settings::Language) = with_state(hwnd, |state| {
+        let labels = state.recent.paths().iter().map(|path| path.display().to_string()).collect();
+        (labels, state.settings.language)
+    }).unwrap_or_default();
     // SAFETY: `hwnd` is the live main window. GetMenu takes no pointers and returns the menu bar
     // that the window owns, or null.
     let menu_bar = unsafe { GetMenu(hwnd) };
     if menu_bar.0.is_null() {
         return;
     }
-    if let Err(error) = menu::refresh_recent_menu(menu_bar, &labels) {
+    if let Err(error) = menu::refresh_recent_menu(menu_bar, &labels, language) {
         dialogs::show_error(hwnd, &error);
     }
+    let _ = unsafe { DrawMenuBar(hwnd) };
 }
 
 fn send_to_edit(hwnd: HWND, message: u32) {

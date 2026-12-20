@@ -3,6 +3,8 @@
 use windows::core::{w, PCWSTR};
 
 use crate::zoom::ZoomLevel;
+use crate::i18n::{self, Text};
+use crate::settings::Language;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_0, VK_A, VK_ADD, VK_BACK, VK_C, VK_DELETE, VK_F, VK_F3, VK_F5, VK_G, VK_H, VK_N, VK_O,
     VK_OEM_MINUS, VK_OEM_PLUS, VK_S, VK_SUBTRACT, VK_V, VK_W, VK_X, VK_Y, VK_Z,
@@ -480,6 +482,59 @@ fn append_zoom_submenu(popup: HMENU) -> windows::core::Result<()> {
     Ok(())
 }
 
+
+/// Translate the labels of the existing native menus without rebuilding their handles.
+pub fn apply_language(menu_bar: HMENU, language: Language) -> Result<(), String> {
+    let top = [
+        (0u32, Text::MenuFile), (1, Text::MenuEdit), (2, Text::MenuView), (3, Text::MenuHelp),
+    ];
+    for (position, key) in top {
+        let popup = unsafe { GetSubMenu(menu_bar, position as i32) };
+        if popup.0.is_null() { return Err("a main menu is missing".to_string()); }
+        let label = to_wide_null(i18n::text(language, key));
+        unsafe {
+            ModifyMenuW(menu_bar, position, MENU_ITEM_FLAGS(MF_BYPOSITION.0 | MF_STRING.0 | MF_POPUP.0), popup.0 as usize, PCWSTR(label.as_ptr()))
+        }.map_err(|error| format!("failed to translate menu: {error}"))?;
+    }
+    let file = unsafe { GetSubMenu(menu_bar, 0) };
+    let edit = unsafe { GetSubMenu(menu_bar, 1) };
+    let view = unsafe { GetSubMenu(menu_bar, 2) };
+    let help = unsafe { GetSubMenu(menu_bar, 3) };
+    let zoom = unsafe { GetSubMenu(view, 0) };
+    let recent = unsafe { GetSubMenu(file, OPEN_RECENT_POSITION) };
+    let commands = [
+        (file, Command::New, Text::NewTab), (file, Command::Open, Text::Open),
+        (file, Command::Save, Text::Save), (file, Command::SaveAs, Text::SaveAs),
+        (file, Command::CloseTab, Text::CloseTab), (file, Command::Settings, Text::Settings),
+        (file, Command::Exit, Text::Exit), (edit, Command::Undo, Text::Undo),
+        (edit, Command::Redo, Text::Redo), (edit, Command::Cut, Text::Cut),
+        (edit, Command::Copy, Text::Copy), (edit, Command::Paste, Text::Paste),
+        (edit, Command::SelectAll, Text::SelectAll), (edit, Command::GoToLine, Text::GoToLine),
+        (edit, Command::InsertDateTime, Text::InsertDateTime), (edit, Command::Find, Text::Find),
+        (edit, Command::FindNext, Text::FindNext), (edit, Command::FindPrevious, Text::FindPrevious),
+        (edit, Command::Replace, Text::Replace), (zoom, Command::ZoomIn, Text::ZoomIn),
+        (zoom, Command::ZoomOut, Text::ZoomOut), (zoom, Command::RestoreDefaultZoom, Text::RestoreDefaultZoom),
+        (view, Command::ToggleWordWrap, Text::WordWrap), (view, Command::ChangeFont, Text::Font),
+        (view, Command::ResetFont, Text::RestoreDefaultFont), (help, Command::About, Text::About),
+    ];
+    for (menu, command, key) in commands {
+        let label = to_wide_null(i18n::text(language, key));
+        unsafe {
+            ModifyMenuW(menu, command.id() as u32, MENU_ITEM_FLAGS(MF_BYCOMMAND.0 | MF_STRING.0), command.id(), PCWSTR(label.as_ptr()))
+        }.map_err(|error| format!("failed to translate menu item: {error}"))?;
+    }
+    for (menu, position, key, submenu) in [
+        (file, OPEN_RECENT_POSITION as u32, Text::OpenRecent, recent),
+        (view, ZOOM_MENU_POSITION as u32, Text::Zoom, zoom),
+    ] {
+        let label = to_wide_null(i18n::text(language, key));
+        unsafe {
+            ModifyMenuW(menu, position, MENU_ITEM_FLAGS(MF_BYPOSITION.0 | MF_STRING.0 | MF_POPUP.0), submenu.0 as usize, PCWSTR(label.as_ptr()))
+        }.map_err(|error| format!("failed to translate submenu: {error}"))?;
+    }
+    Ok(())
+}
+
 /// Show whether word wrap is on for the active document, with a check mark on View → Word Wrap.
 pub fn refresh_word_wrap_check(menu_bar: HMENU, wrap: bool) -> Result<(), String> {
     // SAFETY: GetSubMenu takes no pointers and returns a handle owned by `menu_bar`, or null.
@@ -546,7 +601,7 @@ fn append_recent_submenu(popup: HMENU) -> windows::core::Result<()> {
 /// Replace the entries of the Open Recent submenu with `paths` (newest first). Each entry gets
 /// the identifier from `recent::recent_menu_id`, so the caller maps clicks back to indices.
 /// Also appends the "Clear Recent Files" command.
-pub fn refresh_recent_menu(menu_bar: HMENU, paths: &[String]) -> Result<(), String> {
+pub fn refresh_recent_menu(menu_bar: HMENU, paths: &[String], language: Language) -> Result<(), String> {
     // SAFETY: GetSubMenu takes no pointers and returns a handle owned by `menu_bar`, or null.
     let file_menu = unsafe { GetSubMenu(menu_bar, FILE_MENU_POSITION) };
     // SAFETY: as above, for the Open Recent item inside the File menu.
@@ -563,7 +618,7 @@ pub fn refresh_recent_menu(menu_bar: HMENU, paths: &[String]) -> Result<(), Stri
     }
 
     if paths.is_empty() {
-        let label = to_wide_null("No recent files");
+        let label = to_wide_null(i18n::text(language, Text::NoRecentFiles));
         // SAFETY: `label` is a live null-terminated buffer that AppendMenuW copies.
         unsafe {
             AppendMenuW(
@@ -596,7 +651,8 @@ pub fn refresh_recent_menu(menu_bar: HMENU, paths: &[String]) -> Result<(), Stri
         .map_err(|error| format!("failed to add separator: {error}"))?;
     let clear_id = Command::ClearRecentFiles.id();
     // SAFETY: the label is a static null-terminated UTF-16 literal.
-    unsafe { AppendMenuW(recent_menu, MF_STRING, clear_id, w!("Clear Recent Files")) }
+    let clear_label = to_wide_null(i18n::text(language, Text::ClearRecentFiles));
+    unsafe { AppendMenuW(recent_menu, MF_STRING, clear_id, PCWSTR(clear_label.as_ptr())) }
         .map_err(|error| format!("failed to add clear recent files item: {error}"))?;
     Ok(())
 }
