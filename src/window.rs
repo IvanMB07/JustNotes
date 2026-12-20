@@ -33,17 +33,18 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TrackPopupMenuEx,
     TranslateAcceleratorW, TranslateMessage, UnregisterClassW, BN_CLICKED, CS_DBLCLKS, CS_HREDRAW,
     CS_VREDRAW, CW_USEDEFAULT, EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE,
-    ES_NOHIDESEL, ES_WANTRETURN, GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, HTCLOSE,
-    HTMAXBUTTON, HTMINBUTTON, IDC_ARROW, MSG, NCCALCSIZE_PARAMS, SB_VERT, SM_CXPADDEDBORDER,
-    SM_CXSIZEFRAME, SM_CYSIZEFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNORMAL, TPM_LEFTALIGN,
-    TPM_TOPALIGN, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT,
-    WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_DPICHANGED, WM_GETFONT, WM_GETTEXT, WM_GETTEXTLENGTH,
-    WM_KEYDOWN, WM_KEYUP, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCACTIVATE, WM_NCCALCSIZE, WM_NCDESTROY,
-    WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCPAINT,
-    WM_PAINT, WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_SYSCHAR, WM_SYSCOMMAND,
-    WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
-    WS_OVERLAPPEDWINDOW, WS_SYSMENU, WS_VISIBLE, WS_VSCROLL,
+    ES_NOHIDESEL, ES_WANTRETURN, GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, HTCAPTION,
+    HTCLOSE, HTMAXBUTTON, HTMINBUTTON, IDC_ARROW, MSG, NCCALCSIZE_PARAMS, SB_VERT,
+    SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
+    SW_SHOWNORMAL, TPM_LEFTALIGN, TPM_TOPALIGN, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
+    WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_DPICHANGED,
+    WM_GETFONT, WM_GETTEXT, WM_GETTEXTLENGTH, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONUP, WM_MOUSEWHEEL,
+    WM_NCACTIVATE, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN,
+    WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCPAINT, WM_PAINT, WM_PASTE, WM_SETFOCUS,
+    WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_SYSCHAR, WM_SYSCOMMAND, WM_UNDO, WNDCLASSEXW,
+    WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPEDWINDOW,
+    WS_SYSMENU, WS_VISIBLE, WS_VSCROLL,
 };
 
 use crate::app::{confirm_modified_document, AppState};
@@ -586,23 +587,8 @@ fn dpi_scale(hwnd: HWND, value: i32) -> i32 {
 
 /// Width in client pixels occupied by the native caption buttons at the top right.
 fn caption_buttons_width(hwnd: HWND) -> i32 {
-    let mut bounds = RECT::default();
-    // SAFETY: `hwnd` is a live window and `bounds` is a writable RECT whose size is supplied.
-    let measured = unsafe {
-        DwmGetWindowAttribute(
-            hwnd,
-            DWMWA_CAPTION_BUTTON_BOUNDS,
-            &mut bounds as *mut RECT as *mut c_void,
-            size_of::<RECT>() as u32,
-        )
-    }
-    .is_ok()
-        && bounds.right > bounds.left;
-    if measured {
-        bounds.right - bounds.left
-    } else {
-        dpi_scale(hwnd, 138)
-    }
+    // Three buttons of 46 logical pixels each, matching the native Windows caption size.
+    dpi_scale(hwnd, 46) * 3
 }
 
 fn maximized_caption_hit(
@@ -677,10 +663,14 @@ fn repaint_caption_buttons(hwnd: HWND) {
     if hdc.is_invalid() {
         return;
     }
-    let left = bounds.left - window.left;
+    let right = bounds.right - window.left;
     let top = bounds.top - window.top;
-    let width = ((bounds.right - bounds.left) / 3).max(1);
+    let button_w = dpi_scale(hwnd, 46);
     let height = (bounds.bottom - bounds.top).max(1);
+    // SAFETY: `hwnd` is the live top-level window; IsZoomed only reads its state.
+    let zoomed = unsafe { IsZoomed(hwnd) }.as_bool();
+    let g = dpi_scale(hwnd, 5);
+    let o = dpi_scale(hwnd, 2);
     let hovered = with_state(hwnd, |state| state.caption_hover).flatten();
     let pressed = with_state(hwnd, |state| state.caption_pressed).flatten();
     let old_brush = unsafe { SelectObject(hdc, GetStockObject(DC_BRUSH)) };
@@ -694,9 +684,9 @@ fn repaint_caption_buttons(hwnd: HWND) {
     .enumerate()
     {
         let rect = RECT {
-            left: left + index as i32 * width,
+            left: right - (3 - index as i32) * button_w,
             top,
-            right: left + (index as i32 + 1) * width,
+            right: right - (2 - index as i32) * button_w,
             bottom: top + height,
         };
         let color = if button == CaptionButton::Close && pressed == Some(button) {
@@ -724,21 +714,23 @@ fn repaint_caption_buttons(hwnd: HWND) {
             let _ = SetDCPenColor(hdc, theme::TEXT_COLOR);
             match button {
                 CaptionButton::Minimize => {
-                    let _ = MoveToEx(hdc, cx - 7, cy + 5, None);
-                    let _ = LineTo(hdc, cx + 7, cy + 5);
+                    let _ = MoveToEx(hdc, cx - g, cy, None);
+                    let _ = LineTo(hdc, cx + g, cy);
                 }
                 CaptionButton::Maximize => {
-                    let _ = MoveToEx(hdc, cx - 7, cy - 6, None);
-                    let _ = LineTo(hdc, cx + 7, cy - 6);
-                    let _ = LineTo(hdc, cx + 7, cy + 7);
-                    let _ = LineTo(hdc, cx - 7, cy + 7);
-                    let _ = LineTo(hdc, cx - 7, cy - 6);
+                    if zoomed {
+                        // Restore glyph: a back square offset up and right, then the front one.
+                        outline(hdc, cx - g + o, cy - g, cx + g, cy + g - o);
+                        outline(hdc, cx - g, cy - g + o, cx + g - o, cy + g);
+                    } else {
+                        outline(hdc, cx - g, cy - g, cx + g, cy + g);
+                    }
                 }
                 CaptionButton::Close => {
-                    let _ = MoveToEx(hdc, cx - 6, cy - 6, None);
-                    let _ = LineTo(hdc, cx + 6, cy + 6);
-                    let _ = MoveToEx(hdc, cx + 6, cy - 6, None);
-                    let _ = LineTo(hdc, cx - 6, cy + 6);
+                    let _ = MoveToEx(hdc, cx - g, cy - g, None);
+                    let _ = LineTo(hdc, cx + g, cy + g);
+                    let _ = MoveToEx(hdc, cx + g, cy - g, None);
+                    let _ = LineTo(hdc, cx - g, cy + g);
                 }
             }
         }
@@ -747,6 +739,19 @@ fn repaint_caption_buttons(hwnd: HWND) {
         SelectObject(hdc, old_brush);
         SelectObject(hdc, old_pen);
         let _ = ReleaseDC(hwnd, hdc);
+    }
+}
+
+/// Draws an unfilled rectangle with the DC's current pen.
+fn outline(hdc: HDC, left: i32, top: i32, right: i32, bottom: i32) {
+    // SAFETY: `hdc` is the live window DC owned by repaint_caption_buttons; only the shared
+    // stock pen selected there is used, so no GDI objects are created.
+    unsafe {
+        let _ = MoveToEx(hdc, left, top, None);
+        let _ = LineTo(hdc, right, top);
+        let _ = LineTo(hdc, right, bottom);
+        let _ = LineTo(hdc, left, bottom);
+        let _ = LineTo(hdc, left, top);
     }
 }
 
@@ -3179,6 +3184,21 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             if changed {
                 repaint_caption_buttons(hwnd);
             }
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        WM_NCLBUTTONDBLCLK => {
+            if wparam.0 == HTCAPTION as usize {
+                let command = if unsafe { IsZoomed(hwnd) }.as_bool() {
+                    SW_RESTORE
+                } else {
+                    SW_MAXIMIZE
+                };
+                // SAFETY: `hwnd` is the live main window; ShowWindow only changes its show state.
+                let _ = unsafe { ShowWindow(hwnd, command) };
+                return LRESULT(0);
+            }
+            // SAFETY: `hwnd` is the live window receiving this message; the default procedure
+            // handles the remaining double-click hit areas.
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         WM_NCLBUTTONDOWN | WM_NCLBUTTONUP => {
