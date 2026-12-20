@@ -387,7 +387,8 @@ fn go_to_line_spec(total_lines: usize) -> DialogSpec {
                 class: ItemClass::Button,
                 title: "OK".to_string(),
             },
-            DialogItem {\n                style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP | DLG_BS_DEFPUSHBUTTON,
+            DialogItem {
+                style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP | DLG_BS_DEFPUSHBUTTON,
                 ex_style: 0,
                 x: 80,
                 y: 44,
