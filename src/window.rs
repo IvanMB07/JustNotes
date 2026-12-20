@@ -596,7 +596,9 @@ fn resize_controls_to_client(hwnd: HWND) -> Result<(), String> {
                     .app
                     .documents()
                     .iter()
-                    .filter_map(|document| document.id().and_then(|id| state.tabs.get_edit_hwnd(id)))
+                    .filter_map(|document| {
+                        document.id().and_then(|id| state.tabs.get_edit_hwnd(id))
+                    })
                     .collect::<Vec<_>>(),
             )
         })
