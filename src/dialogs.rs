@@ -118,25 +118,31 @@ pub fn show_error(owner: HWND, message: &str) {
 }
 
 /// Show the About dialog with application name and version.
-pub fn show_about(owner: HWND) {
+pub fn show_about(owner: HWND, language: Language) {
+    let title = i18n::text(language, Text::About).replace('&', "");
     let message = format!(
-        "JustNotes\nVersion {}\n\nA lightweight native Windows text editor.",
-        env!("CARGO_PKG_VERSION")
+        "JustNotes\\nVersion {}\\n\\n{}",
+        env!("CARGO_PKG_VERSION"),
+        i18n::text(language, Text::AboutMessage)
     );
-    show_info(owner, ABOUT_TITLE, &message);
+    show_info(owner, &title, &message);
 }
 
-fn show_info(owner: HWND, caption: PCWSTR, message: &str) {
+fn show_info(owner: HWND, caption: &str, message: &str) {
     let text = to_wide_null(message);
+    let caption = to_wide_null(caption);
     let style = MESSAGEBOX_STYLE(MB_OK.0 | MB_ICONINFORMATION.0);
-    // SAFETY: `owner` is the live main window; `text` is a live null-terminated UTF-16 buffer
-    // and `caption` is a static literal. MessageBoxW does not retain either pointer. Failure to
-    // show an informational dialog is non-fatal and has no alternative reporting channel.
+    // SAFETY: owner is the live main window; both strings are live null-terminated UTF-16
+    // buffers. MessageBoxW does not retain either pointer.
     unsafe {
-        let _ = MessageBoxW(owner, PCWSTR(text.as_ptr()), caption, style);
+        let _ = MessageBoxW(
+            owner,
+            PCWSTR(text.as_ptr()),
+            PCWSTR(caption.as_ptr()),
+            style,
+        );
     }
 }
-
 /// Build the unsaved-changes prompt in the selected application language.
 fn save_changes_prompt(document_name: &str, language: Language) -> String {
     format!(
@@ -188,18 +194,36 @@ fn save_choice_from_result(result: MESSAGEBOX_RESULT) -> SaveChoice {
     }
 }
 
-/// Show the native Open dialog; `Ok(None)` means the user cancelled.
-pub fn choose_open_file(owner: HWND) -> Result<Option<PathBuf>, String> {
-    choose_file(owner, false)
+/// Show the native Open dialog; Ok(None) means the user cancelled.
+pub fn choose_open_file(owner: HWND, language: Language) -> Result<Option<PathBuf>, String> {
+    choose_file(owner, false, language)
 }
 
-/// Show the native Save As dialog; `Ok(None)` means the user cancelled.
-pub fn choose_save_file(owner: HWND) -> Result<Option<PathBuf>, String> {
-    choose_file(owner, true)
+/// Show the native Save As dialog; Ok(None) means the user cancelled.
+pub fn choose_save_file(owner: HWND, language: Language) -> Result<Option<PathBuf>, String> {
+    choose_file(owner, true, language)
 }
 
-fn choose_file(owner: HWND, save: bool) -> Result<Option<PathBuf>, String> {
+fn file_dialog_title(save: bool, language: Language) -> String {
+    i18n::text(language, if save { Text::SaveAs } else { Text::Open })
+        .replace('&', "")
+        .trim_end_matches("...")
+        .to_string()
+}
+
+fn file_dialog_filter(language: Language) -> String {
+    format!(
+        "{}\\0*.txt\\0{}\\0*.*\\0",
+        i18n::text(language, Text::TextDocumentsFilter),
+        i18n::text(language, Text::AllFilesFilter)
+    )
+}
+
+fn choose_file(owner: HWND, save: bool, language: Language) -> Result<Option<PathBuf>, String> {
     let mut buffer = vec![0u16; DIALOG_FILE_BUFFER_LEN];
+    let filter = file_dialog_filter(language);
+    let filter_wide = filter.encode_utf16().chain(std::iter::once(0)).collect::<Vec<_>>();
+    let title = to_wide_null(&file_dialog_title(save, language));
     let flags = if save {
         OPEN_FILENAME_FLAGS(
             OFN_EXPLORER.0
@@ -220,11 +244,11 @@ fn choose_file(owner: HWND, save: bool) -> Result<Option<PathBuf>, String> {
     let mut dialog = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: owner,
-        lpstrFilter: FILE_FILTER,
+        lpstrFilter: PCWSTR(filter_wide.as_ptr()),
         nFilterIndex: 1,
         lpstrFile: PWSTR(buffer.as_mut_ptr()),
         nMaxFile: buffer.len() as u32,
-        lpstrTitle: if save { SAVE_TITLE } else { OPEN_TITLE },
+        lpstrTitle: PCWSTR(title.as_ptr()),
         Flags: flags,
         lpstrDefExt: if save {
             DEFAULT_EXTENSION
