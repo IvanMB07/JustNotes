@@ -2390,6 +2390,13 @@ fn open_settings(hwnd: HWND) {
         return;
     };
     find_bar.set_language(updated.language);
+    let menu_bar = unsafe { GetMenu(hwnd) };
+    if !menu_bar.0.is_null() {
+        if let Err(error) = menu::apply_language(menu_bar, updated.language) {
+            dialogs::show_error(hwnd, &error);
+        }
+        let _ = unsafe { DrawMenuBar(hwnd) };
+    }
     if let Some(path) = path {
         if let Err(error) = settings::save(&path, &updated) {
             dialogs::show_error(
