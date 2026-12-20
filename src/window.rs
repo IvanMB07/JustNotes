@@ -18,6 +18,7 @@ use windows::Win32::UI::Controls::{
     TAB_CONTROL_ITEM_STATE, TCIF_TEXT, TCITEMHEADERA_MASK, TCITEMW, TCM_DELETEALLITEMS,
     TCM_DELETEITEM, TCM_GETCURSEL, TCM_GETITEMCOUNT, TCM_INSERTITEMW, TCM_SETCURSEL, TCN_SELCHANGE,
     TCS_BUTTONS, TCS_FOCUSNEVER, TCS_OWNERDRAWFIXED, TCM_GETITEMW, DRAWITEMSTRUCT,
+    ODS_SELECTED,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
@@ -29,7 +30,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetMenu, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateAcceleratorW,
     TranslateMessage, UnregisterClassW, BN_CLICKED, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT,
     EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_NOHIDESEL, ES_WANTRETURN,
-    GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, IDC_ARROW, MSG, ODS_SELECTED, SWP_NOACTIVATE,
+    GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, IDC_ARROW, MSG, SWP_NOACTIVATE,
     SWP_NOZORDER, SW_HIDE, SW_SHOWNORMAL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
     WM_COPY, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_DPICHANGED, WM_DRAWITEM, WM_GETTEXT,
     WM_GETTEXTLENGTH, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY,
@@ -2872,12 +2873,13 @@ fn draw_owner_draw_item(hwnd: HWND, draw: &DRAWITEMSTRUCT) -> bool {
             let mut text_rect = rect;
             text_rect.left += 12;
             text_rect.right -= 12;
-            // SAFETY: label is a live null-terminated UTF-16 buffer and text_rect is local.
+            let text_len = label.iter().position(|unit| *unit == 0).unwrap_or(label.len());
+            // SAFETY: label is a writable UTF-16 slice populated by TCM_GETITEMW and text_rect
+            // is a local RECT; DrawTextW borrows both only for this synchronous call.
             unsafe {
                 let _ = DrawTextW(
                     hdc,
-                    PCWSTR(label.as_ptr()),
-                    -1,
+                    &mut label[..text_len],
                     &mut text_rect,
                     DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS,
                 );
@@ -2900,12 +2902,12 @@ fn draw_owner_draw_item(hwnd: HWND, draw: &DRAWITEMSTRUCT) -> bool {
         }
     } else {
         let mut text_rect = rect;
-        // SAFETY: static UTF-16 literal and local rectangle remain valid during DrawTextW.
+        let mut plus = [b'+' as u16];
+        // SAFETY: plus and text_rect are writable local buffers valid for this synchronous call.
         unsafe {
             let _ = DrawTextW(
                 hdc,
-                w!("+"),
-                1,
+                &mut plus,
                 &mut text_rect,
                 DT_SINGLELINE | DT_VCENTER | DT_CENTER,
             );
