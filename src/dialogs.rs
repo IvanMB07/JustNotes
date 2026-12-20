@@ -767,7 +767,8 @@ unsafe extern "system" fn settings_prompt_proc(
                 set_dialog_checked(hwnd, SETTINGS_LANGUAGE_EN_ID, false);
                 set_dialog_checked(hwnd, SETTINGS_LANGUAGE_ES_ID, true);
                 return 1;
-            }\n            if id == i32::from(SETTINGS_FONT_RESET_ID) {
+            }
+            if id == i32::from(SETTINGS_FONT_RESET_ID) {
                 let raw = unsafe {
                     GetWindowLongPtrW(
                         hwnd,
@@ -815,7 +816,8 @@ unsafe extern "system" fn settings_prompt_proc(
                     state.result = Some(Settings {
                         default_word_wrap: wrap,
                         default_zoom: zoom,
-                        default_font: state.draft_font,\n                        language,
+                        default_font: state.draft_font,
+                        language,
                     });
                 }
                 // SAFETY: `hwnd` is the running dialog; EndDialog only marks it to close.
