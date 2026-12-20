@@ -1,0 +1,2 @@
+#define IDI_JUSTNOTES 101
+IDI_JUSTNOTES ICON "assets/notepad.ico"
