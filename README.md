@@ -1,58 +1,102 @@
 # JustNotes
 
-**JustNotes** is a lightweight, native Windows text editor built with Rust and the Win32 API.
+**JustNotes** is a lightweight native Windows plain-text editor built with Rust and the Win32 API. It aims to provide a focused Notepad-like workflow with tabs, file operations, search and practical preferences.
 
-The project aims to provide a focused, classic Notepad-like experience with basic tabs, file operations, search, and modest customization—without UI frameworks, accounts, cloud services, or AI features.
+The application uses native Windows controls and a native multiline `EDIT` control. It does not use a web runtime or a cross-platform UI framework, and it has no AI, accounts, cloud synchronization or telemetry.
 
-## Project goals
+## Current functionality
 
-- Native Win32 interface using the official Rust `windows` crate.
-- Small, self-contained Windows executable.
-- Native Windows `EDIT` controls for text editing.
-- Basic multi-document/tab support.
-- Explicit handling of text encodings and line endings.
-- Incremental development with verifiable changes.
+### Documents and files
+- Create documents and manage multiple open tabs.
+- Open, save and Save As using native Windows file dialogs.
+- Track modified documents and prompt with Save / Don't Save / Cancel before destructive actions.
+- Keep a recent-files list (up to 10 entries) between sessions.
+- Save using UTF-8, UTF-8 with BOM, UTF-16 LE or UTF-16 BE according to the opened document's encoding.
+- Preserve CRLF, LF and CR line endings; mixed line endings require confirmation before normalization after an edit.
+- Reject malformed text rather than silently performing lossy decoding.
 
-The single-digit-MB memory target is an optimization goal to measure, not a guaranteed result.
+### Editing
+- Undo, Cut, Copy, Paste and Select All.
+- Find, Find Next, Find Previous and Replace, including Match case and Wrap around.
+- Go To Line.
+- Insert the Windows regional date and time with F5.
+- Per-document zoom from 50% to 300%, in 10% steps.
+- Per-document Word Wrap.
+- Native EDIT undo behavior; Redo is unavailable because the classic Win32 EDIT control does not provide it.
 
-## Platform and toolchain
+### Preferences and appearance
+- Application language: English and Spanish.
+- Persistent defaults for new documents: Word Wrap and zoom.
+- Font selection and restoring the default font.
+- Dark visual direction with the project palette:
+  - Background: `#191B20`
+  - Text: `#ECEEF2`
+  - Accent: `#FF7B1D`
+- Custom-drawn tab/menu top area and themed application dialogs where implemented.
+- Embedded application icon and Windows manifest, including Per-Monitor V2 DPI awareness.
 
-- Windows 10/11 (target platform; compatibility will be verified during development).
-- Rust stable, MSVC toolchain.
-- Windows SDK.
-- Visual Studio Build Tools (MSVC C++ build tools).
+Some native Windows surfaces (including common file dialogs and system-provided window chrome) remain controlled by Windows and may not exactly match the application palette.
 
-## Build
+## Architecture
 
-From a Developer PowerShell or a terminal where the MSVC linker and Windows SDK are available:
+- Rust stable, edition 2021.
+- Official Microsoft `windows` crate and native Win32 APIs.
+- Native multiline `EDIT` controls; one editor control per open document.
+- Single-process, single native GUI executable.
+- No egui, iced, Tauri, Electron or web runtime.
+
+The logical document model is separate from HWND ownership. `AppState` owns document identity and ordering; the Win32 UI layer owns and coordinates native controls. See [Architecture](docs/ARCHITECTURE.md) and the [development plan](docs/PLAN.md).
+
+## Build on Windows
+
+Requirements:
+- Windows x64.
+- Rust stable with the MSVC toolchain.
+- Visual Studio Build Tools / MSVC linker and Windows SDK.
+
+From PowerShell at the repository root:
 
 ```powershell
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test --all-targets
 cargo check
-cargo build
 cargo build --release
 ```
 
-The release executable will be produced at:
+The GUI executable is generated at:
 
+```text
+target\\release\\justnotes.exe
 ```
-target/release/justnotes.exe
+
+For the repository's full local validation sequence, run:
+
+```powershell
+.\\scripts\\validate.ps1
 ```
 
-## Project documentation
+Close any running JustNotes process before rebuilding Release, because Windows may lock the executable while it is running.
 
+## Git workflow
+
+- `main`: stable releases.
+- `develop`: integration branch.
+- `feature/*`, `fix/*`, `refactor/*`, `test/*` and `docs/*`: focused work branches.
+- Ordinary changes are proposed through pull requests into `develop`.
+- A tested release is promoted from `develop` to `main`.
+
+## Documentation
+
+- [Requirements and verification status](docs/REQUIREMENTS.md)
 - [Development plan](docs/PLAN.md)
-- [Architecture overview](docs/ARCHITECTURE.md)
-- [Requirements baseline](docs/REQUIREMENTS.md)
-- [Architecture decisions](docs/decisions/)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Phase 2 desktop acceptance](docs/PHASE-2-ACCEPTANCE.md)
+- [Phase 3 desktop acceptance](docs/PHASE-3-ACCEPTANCE.md)
+- [Architecture decision records](docs/decisions/)
 
-## Development workflow
+## Scope and known limitations
 
-Work is organized around `main` (stable) and `develop` (integration), with focused feature/fix/docs branches and pull requests. See [CONTRIBUTING.md](CONTRIBUTING.md).
+JustNotes is a plain-text editor, not a code IDE or word processor. Syntax highlighting, plugins, spell checking, AI features, accounts, cloud synchronization, telemetry and advanced printing are out of scope.
 
-## Scope exclusions
-
-Session auto-restore, spell checking, syntax highlighting, plugins, advanced printing, Fluent/Mica styling, accounts, cloud synchronization, and AI features are out of scope unless explicitly reconsidered.
-
-## Status
-
-Project foundation and planning. Application functionality has not yet been implemented.
+The classic Win32 EDIT control limits undo/redo behavior. Performance targets (including low memory use and a small executable) are goals to measure, not claims. Windows UI behavior must be validated on the target desktop; automated tests alone do not prove native window interactions or visual correctness.

@@ -2,57 +2,127 @@
 
 ## Architectural style
 
-A small, single-process Win32 desktop application. Rust owns application orchestration and state; Windows provides the native windowing system, common dialogs, and text-editing control.
+JustNotes is a single-process native Windows desktop application. Rust owns application orchestration and domain state; Windows provides windowing, controls, common dialogs and the text-editing surface.
 
-## Main components
+The application uses the official `windows` crate and native Win32/GDI APIs. The editor is the native multiline `EDIT` control. There is no web runtime or cross-platform UI framework.
+
+## Current implementation
+
+The codebase includes:
+- A resizable native main window and Win32 message loop.
+- A custom-painted top area for document tabs and menu navigation.
+- Per-document native EDIT controls and document identity mapping.
+- Native file dialogs, file I/O, encoding and line-ending handling.
+- Native/application-owned dialogs, including settings and font selection paths.
+- Find/Replace bar, Go To Line, date/time insertion, zoom and Word Wrap.
+- Recent-file history and persistent application preferences.
+- English/Spanish application strings.
+- Centralized dark palette and GDI resources.
+- Embedded application icon/manifest and DPI-aware layout.
+- Unit and integration tests for pure logic and file behavior.
+
+Automated tests do not establish that all Win32 interactions or visual details work correctly. See the Phase 2 and Phase 3 acceptance documents for desktop procedures.
+
+## Components and responsibilities
+
+### Entry point — `src/main.rs`
+Uses the Windows GUI subsystem attribute, calls `justnotes::window::run()`, and reports startup errors through a native error dialog.
+
+### Window and native UI — `src/window.rs`
+- Registers and creates the main window.
+- Owns the UI `WindowState`, coordinates AppState and TabsState, and creates/destroys child controls.
+- Routes menu/accelerator commands, tab/menu interactions and EDIT notifications.
+- Maps an EDIT HWND notification to its DocumentId.
+- Coordinates active document, visible EDIT control, tab state, focus and window title.
+- Handles resize, DPI changes, painting, window chrome hit testing and application shutdown.
+- Resolves modified documents before closing tabs or the application.
+
+All HWND operations remain on the Win32 UI thread. Message pointers must not outlive their callback.
+
+### Custom top bar — `src/top_bar.rs`
+Implements the custom-painted tab and menu presentation, layout calculations, hit testing and input routing. It includes the new-tab action and per-tab close affordance. Window non-client behavior remains coordinated with the main window procedure and DWM/Win32 hit testing.
+
+### Document model — `src/document.rs`
+A document stores logical text and metadata such as path, modified state, encoding, EOL style, zoom, Word Wrap and font profile. It does not own HWNDs or GDI resources.
+
+### Application state — `src/app.rs`
+Owns the ordered document collection, active document identity and document lifecycle operations. It contains no Win32 handles.
+
+### Tabs state — `src/tabs.rs`
+Associates each DocumentId with its EDIT HWND and supports lookup in both directions. It tracks UI associations; it does not own or destroy HWNDs.
+
+### File and encoding — `src/file.rs`, `src/encoding.rs`, `src/eol.rs`
+- File I/O is independent of window handles.
+- Supported encodings: UTF-8, UTF-8 with BOM, UTF-16 LE and UTF-16 BE when BOM-detected.
+- Invalid UTF-8, NUL text, truncated UTF-16 and unpaired surrogates are rejected explicitly.
+- Encoding metadata is retained so saves use the document's encoding.
+- CRLF, LF and CR are detected and preserved for unmodified files. Modified files use the document's selected/dominant EOL policy; mixed-EOL normalization requires confirmation.
+- Writes use a temporary file in the destination directory and replace the target after writing/syncing.
+
+### Dialogs and localization — `src/dialogs.rs`, `src/i18n.rs`
+Contains native/common file dialogs and application-owned dialog flows, including settings, font selection, confirmations and errors. Application-owned strings are resolved through the English/Spanish localization layer. System-provided file dialogs and message-box button captions can still follow Windows styling/language behavior.
+
+### Menus and commands — `src/menu.rs`
+Defines stable command identifiers, native menus and keyboard accelerators. Redo remains unavailable because the classic Win32 EDIT control does not provide redo.
+
+### Settings and recent files — `src/settings.rs`, `src/recent.rs`
+Persist supported preferences and recent-file history under the user's local application data. Settings include the application language and defaults such as Word Wrap/zoom for new documents, plus font-related configuration where supported by the current implementation. Recent history is bounded and ordered newest-first.
+
+### Theme and resources — `src/theme.rs`
+Centralizes the palette and owned GDI brush resources. The palette baseline is background `#191B20`, text `#ECEEF2`, accent `#FF7B1D`. DWM/system surfaces can fall back to Windows-managed rendering.
+
+### Other modules
 
 | Module | Responsibility |
 |---|---|
-| `main.rs` | GUI entry point, main window creation, message loop and window procedure coordination |
-| `app.rs` | Application state, document collection, active-document selection |
-| `menu.rs` | Native menus, command identifiers and command dispatch |
-| `file.rs` | File I/O, encoding detection/serialization and EOL preservation |
-| `find.rs` | Find/Replace dialog integration and search notifications |
-| `settings.rs` | Font, zoom, theme, word wrap and persisted preferences |
-| `win32.rs` | Shared Win32 helpers, UTF-16 conversion, error reporting and dialog helpers |
+| `src/dialog_template.rs` | In-memory Win32 dialog-template layout |
+| `src/find.rs` | Pure search and replacement rules |
+| `src/find_bar.rs` | Native find/replace bar |
+| `src/find_bar_input.rs` | Find-bar keyboard and control-id rules |
+| `src/font.rs` | Font profile validation and conversion |
+| `src/goto.rs` | Go To Line parsing and UTF-16 position calculation |
+| `src/clock.rs`, `src/stamp.rs` | Windows regional date/time insertion |
+| `src/status_bar.rs` | Line/column and status calculations |
+| `src/zoom.rs`, `src/zoom_fonts.rs` | Zoom levels and native font caching |
+| `src/wrap.rs` | Word Wrap style rules |
+| `src/icon.rs` | Application icon resource integration |
+| `src/win32.rs` | Shared UTF-16/Win32 helpers |
+| `src/trace.rs` | Diagnostic tracing helpers |
 
-## Document model
+## Document and tab invariants
 
-The application state must support multiple documents from the beginning:
+1. Each registered DocumentId has one associated EDIT HWND.
+2. Native tab order and AppState document order represent the same logical order.
+3. Active DocumentId, selected tab and visible EDIT control represent the same document after a completed UI operation.
+4. EDIT notifications are routed using the notifying HWND, not assumed to belong to the active document.
+5. Saving a document reads from the EDIT HWND associated with that DocumentId.
+6. A failed save or cancelled unsaved-change prompt leaves the affected document open and its content intact.
+7. HWND creation, destruction and control mutation occur on the UI thread.
+8. AppState and Document never own HWNDs.
 
-- `AppState` owns `Vec<Document>`.
-- `AppState` tracks the active document index (or an equivalent safe identity).
-- Each `Document` owns its EDIT child-window handle and metadata: optional path, modified state, encoding, and EOL format.
-- Commands that edit, save, close, or query text operate on the active document.
+The user-visible policy for closing the final tab must be kept aligned between code and the manual acceptance checklist; do not infer it from historical requirements.
 
-The first milestone may create one document only. Do not replace this model with a singleton document as a shortcut.
+## Text representation and encoding
 
-## Text editing
+The EDIT control uses a Windows-native UTF-16 representation. File bytes and in-memory text are not interchangeable.
 
-Use a native multiline Win32 EDIT control as the editing surface. Do not implement text layout, cursor movement, selection, clipboard, or undo machinery independently unless a demonstrated platform limitation requires a documented architectural change.
+- Decode file bytes strictly according to BOM/UTF-8 policy.
+- Keep BOM and encoding metadata separate from the in-memory string.
+- Load text into EDIT using the control's required line-break representation.
+- Preserve the original file encoding when saving.
+- Preserve original EOL bytes when an unmodified file is saved.
+- For modified content, apply the stored EOL policy; mixed line endings require an explicit confirmation before normalization.
+- Reject invalid text instead of silently converting it lossily.
 
-## File representation
+## Resource ownership and unsafe code
 
-Keep file bytes and EDIT-control text representation separate. The file layer is responsible for:
-- Detecting supported BOMs.
-- Decoding bytes into Unicode text.
-- Normalizing line endings for the EDIT control.
-- Retaining document encoding and EOL metadata.
-- Converting back to the selected encoding and original EOL convention when saving.
+- Child HWNDs are parented to the main window and managed by the UI layer.
+- `WindowState` is stored/retrieved through the main window's user-data slot and released during window destruction.
+- `TabsState` stores non-owning associations.
+- Owned GDI resources and accelerator tables use explicit lifetime management/RAII.
+- Every unsafe block must document pointer validity, handle lifetime, ownership and relevant Win32 invariants.
+- Keep unsafe boundaries narrow; avoid panic-based handling on recoverable user/file/Win32 errors.
 
-Any fallback for ambiguous or invalid encodings must be explicit, tested, and documented.
+## Verification status
 
-## UI and lifecycle
-
-The main window owns the document EDIT child controls. Each document's EDIT control remains associated with that document. Tab switching should show the active control and hide inactive controls, preserving each control's selection and undo state where Windows supports it.
-
-## Resource and safety rules
-
-- Prefer RAII wrappers and narrow unsafe boundaries where practical.
-- Every unsafe block must explain pointer/handle validity, ownership, lifetime, and other relevant invariants.
-- Do not silently ignore Win32 failures.
-- UI handles and callbacks must respect Win32 lifetime and threading rules.
-
-## Status
-
-This is the initial target architecture, not a claim that implementation exists. Record material changes as Architecture Decision Records under `docs/decisions/`.
+Automated tests cover pure application/document logic, encoding/EOL, file I/O, search, settings, tab associations, command mapping and selected UI helpers. The exact commit's Windows CI must be checked before claiming a green build. Native UI behavior—including caption buttons, double-click maximize/restore, last-tab closure, dialog controls, localization, Word Wrap and DPI transitions—requires real Windows desktop acceptance. Performance claims require repeatable measurements.

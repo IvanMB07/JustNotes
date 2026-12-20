@@ -2,7 +2,7 @@ name: Windows CI
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, develop, 'feature/**', 'release/**']
   pull_request:
     branches: [main, develop]
   workflow_dispatch:
@@ -13,33 +13,31 @@ permissions:
 jobs:
   documentation:
     name: Validate repository foundation
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Verify project documentation
-        shell: pwsh
+        shell: bash
         run: |
-          $required = @(
-            "README.md",
-            "AGENTS.md",
-            "CONTRIBUTING.md",
-            "docs/PLAN.md",
-            "docs/ARCHITECTURE.md",
-            "docs/REQUIREMENTS.md",
-            "docs/decisions/ADR-0001-native-win32-edit-control.md",
+          required=(
+            "README.md"
+            "AGENTS.md"
+            "CONTRIBUTING.md"
+            "docs/PLAN.md"
+            "docs/ARCHITECTURE.md"
+            "docs/REQUIREMENTS.md"
+            "docs/decisions/ADR-0001-native-win32-edit-control.md"
             "docs/decisions/ADR-0002-multi-document-state.md"
           )
-          $missing = $required | Where-Object { -not (Test-Path $_) }
-          if ($missing) {
-            Write-Error "Missing required documentation: $($missing -join ', ')"
-          }
+          for file in "${required[@]}"; do
+            test -f "$file" || { echo "Missing required documentation: $file"; exit 1; }
+          done
 
   rust:
     name: Rust validation (Windows x64)
     runs-on: windows-latest
-    if: ${{ hashFiles('Cargo.toml') != '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -49,7 +47,7 @@ jobs:
         with:
           toolchain: stable
           targets: x86_64-pc-windows-msvc
-          components: rustfmt
+          components: rustfmt, clippy
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
@@ -57,11 +55,14 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
-      - name: Check compilation
-        run: cargo check
+      - name: Run Clippy
+        run: cargo clippy --all-targets -- -D warnings
 
       - name: Run tests
-        run: cargo test
+        run: cargo test --all-targets
+
+      - name: Check compilation
+        run: cargo check
 
       - name: Build release
         run: cargo build --release
