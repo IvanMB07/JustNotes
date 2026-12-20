@@ -936,8 +936,8 @@ fn is_dialog_checked(hwnd: HWND, id: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{eol_confirmation_from_result, save_changes_prompt, save_choice_from_result};
-    use crate::settings::Language;
     use crate::app::SaveChoice;
+    use crate::settings::Language;
     use windows::Win32::UI::WindowsAndMessaging::{IDCANCEL, IDNO, IDYES, MESSAGEBOX_RESULT};
 
     #[test]
