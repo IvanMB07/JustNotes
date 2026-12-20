@@ -482,6 +482,34 @@ fn append_zoom_submenu(popup: HMENU) -> windows::core::Result<()> {
     Ok(())
 }
 
+/// Keyboard hints shown at the right side of native menu items.
+/// Keep this presentation mapping aligned with the accelerator table and initial menu labels.
+fn command_shortcut(command: Command) -> Option<&'static str> {
+    Some(match command {
+        Command::New => "Ctrl+N",
+        Command::Open => "Ctrl+O",
+        Command::Save => "Ctrl+S",
+        Command::SaveAs => "Ctrl+Shift+S",
+        Command::CloseTab => "Ctrl+W",
+        Command::Undo => "Ctrl+Z",
+        Command::Redo => "Ctrl+Y",
+        Command::Cut => "Ctrl+X",
+        Command::Copy => "Ctrl+C",
+        Command::Paste => "Ctrl+V",
+        Command::SelectAll => "Ctrl+A",
+        Command::GoToLine => "Ctrl+G",
+        Command::InsertDateTime => "F5",
+        Command::Find => "Ctrl+F",
+        Command::FindNext => "F3",
+        Command::FindPrevious => "Shift+F3",
+        Command::Replace => "Ctrl+H",
+        Command::ZoomIn => "Ctrl++",
+        Command::ZoomOut => "Ctrl+-",
+        Command::RestoreDefaultZoom => "Ctrl+0",
+        _ => return None,
+    })
+}
+
 /// Translate the labels of the existing native menus without rebuilding their handles.
 pub fn apply_language(menu_bar: HMENU, language: Language) -> Result<(), String> {
     let top = [
@@ -542,7 +570,12 @@ pub fn apply_language(menu_bar: HMENU, language: Language) -> Result<(), String>
         (help, Command::About, Text::About),
     ];
     for (menu, command, key) in commands {
-        let label = to_wide_null(i18n::text(language, key));
+        let translated = i18n::text(language, key);
+        let label = match command_shortcut(command) {
+            Some(shortcut) => format!("{translated}\\t{shortcut}"),
+            None => translated.to_string(),
+        };
+        let label = to_wide_null(&label);
         unsafe {
             ModifyMenuW(
                 menu,
@@ -737,6 +770,16 @@ mod tests {
             bound(Command::Replace),
             vec![(FCONTROL.0 | FVIRTKEY.0, VK_H.0)]
         );
+    }
+
+    #[test]
+    fn translated_menu_labels_keep_their_keyboard_shortcuts() {
+        assert_eq!(super::command_shortcut(Command::Save), Some("Ctrl+S"));
+        assert_eq!(super::command_shortcut(Command::Find), Some("Ctrl+F"));
+        assert_eq!(super::command_shortcut(Command::FindNext), Some("F3"));
+        assert_eq!(super::command_shortcut(Command::FindPrevious), Some("Shift+F3"));
+        assert_eq!(super::command_shortcut(Command::InsertDateTime), Some("F5"));
+        assert_eq!(super::command_shortcut(Command::Settings), None);
     }
 
     #[test]
