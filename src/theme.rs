@@ -80,6 +80,16 @@ pub fn color_edit_control(hdc: HDC) {
     }
 }
 
+/// Configure the status bar's device context with muted metadata text on charcoal.
+pub fn color_status_control(hdc: HDC) {
+    // SAFETY: hdc is a valid device context supplied by Windows while painting the STATIC child.
+    unsafe {
+        SetTextColor(hdc, MUTED_TEXT_COLOR);
+        SetBkColor(hdc, BACKGROUND_COLOR);
+        let _ = SetBkMode(hdc, OPAQUE);
+    }
+}
+
 /// Apply the Windows dark-mode visual style to a common control.
 ///
 /// The control keeps its native Win32 implementation; this only selects the dark themed
