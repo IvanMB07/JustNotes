@@ -2395,10 +2395,10 @@ fn open_settings(hwnd: HWND) {
     find_bar.set_language(updated.language);
     if let Some(path) = path {
         if let Err(error) = settings::save(&path, &updated) {
-        dialogs::show_error(
-            hwnd,
-            &format!("The new defaults apply to this session, but could not be saved: {error}"),
-        );
+            dialogs::show_error(
+                hwnd,
+                &format!("The new defaults apply to this session, but could not be saved: {error}"),
+            );
         }
     }
 }
