@@ -22,8 +22,7 @@ pub fn create() -> Result<HICON, String> {
     // synchronous call. The payload is the PNG image stored in the ICO entry.
     unsafe {
         CreateIconFromResourceEx(
-            ICON_FILE[image_offset..image_end].as_ptr(),
-            image_size,
+            &ICON_FILE[image_offset..image_end],
             BOOL(1),
             0x0003_0000,
             32,
