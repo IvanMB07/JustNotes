@@ -955,11 +955,25 @@ fn is_dialog_checked(hwnd: HWND, id: u16) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{eol_confirmation_from_result, save_changes_prompt, save_choice_from_result};
+    use super::{
+        eol_confirmation_from_result, file_dialog_filter, file_dialog_title, save_changes_prompt,
+        save_choice_from_result,
+    };
     use crate::app::SaveChoice;
     use crate::settings::Language;
     use windows::Win32::UI::WindowsAndMessaging::{IDCANCEL, IDNO, IDYES, MESSAGEBOX_RESULT};
 
+    #[test]
+    fn file_dialog_titles_and_filters_follow_the_selected_language() {
+        assert_eq!(file_dialog_title(false, Language::Spanish), "Abrir");
+        assert_eq!(file_dialog_title(true, Language::Spanish), "Guardar como");
+        assert_eq!(
+            file_dialog_filter(Language::Spanish),
+            "Documentos de texto (*.txt)\\0*.txt\\0Todos los archivos (*.*)\\0*.*\\0"
+        );
+        assert_eq!(file_dialog_title(false, Language::English), "Open");
+        assert_eq!(file_dialog_title(true, Language::English), "Save As");
+    }
     #[test]
     fn save_changes_prompt_uses_the_selected_language_and_document_name() {
         assert_eq!(
