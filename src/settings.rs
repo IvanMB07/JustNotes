@@ -231,8 +231,7 @@ mod tests {
     #[test]
     fn invalid_word_wrap_value_falls_back_to_default_even_after_a_valid_line() {
         assert!(!Settings::from_text("word_wrap=maybe").default_word_wrap);
-        assert!(!Settings::from_text("word_wrap=on
-word_wrap=maybe").default_word_wrap);
+        assert!(!Settings::from_text("word_wrap=on\\nword_wrap=maybe").default_word_wrap);
     }
 
     #[test]
