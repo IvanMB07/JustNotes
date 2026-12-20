@@ -108,7 +108,12 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let wrap = if self.default_word_wrap { "on" } else { "off" };
         format!(
-            "{WORD_WRAP_KEY}={wrap}\n{ZOOM_KEY}={}\n{FONT_FAMILY_KEY}={}\n{FONT_SIZE_KEY}={}\n{LANGUAGE_KEY}={}\n",
+            "{WORD_WRAP_KEY}={wrap}
+{ZOOM_KEY}={}
+{FONT_FAMILY_KEY}={}
+{FONT_SIZE_KEY}={}
+{LANGUAGE_KEY}={}
+",
             self.default_zoom.percent(),
             self.default_font
                 .map_or_else(String::new, |font| font.family()),
@@ -226,7 +231,8 @@ mod tests {
     #[test]
     fn invalid_word_wrap_value_falls_back_to_default_even_after_a_valid_line() {
         assert!(!Settings::from_text("word_wrap=maybe").default_word_wrap);
-        assert!(!Settings::from_text("word_wrap=on\nword_wrap=maybe").default_word_wrap);
+        assert!(!Settings::from_text("word_wrap=on
+word_wrap=maybe").default_word_wrap);
     }
 
     #[test]
@@ -262,7 +268,11 @@ mod tests {
 
     #[test]
     fn unknown_keys_and_garbage_lines_are_ignored() {
-        let text = "theme=dark\ngarbage\n\n  word_wrap = on  \nzoom=120";
+        let text = "theme=dark
+garbage
+
+  word_wrap = on  
+zoom=120";
         assert_eq!(Settings::from_text(text), settings(true, 120));
     }
 
@@ -273,9 +283,18 @@ mod tests {
 
     #[test]
     fn language_round_trips_and_invalid_values_use_default() {
-        let spanish = Settings {\n            language: Language::Spanish,\n            ..Settings::default()\n        };
-        assert_eq!(\n            Settings::from_text(&spanish.to_text()).language,\n            Language::Spanish\n        );
-        assert_eq!(\n            Settings::from_text("language=unknown").language,\n            Language::English\n        );
+        let spanish = Settings {
+            language: Language::Spanish,
+            ..Settings::default()
+        };
+        assert_eq!(
+            Settings::from_text(&spanish.to_text()).language,
+            Language::Spanish
+        );
+        assert_eq!(
+            Settings::from_text("language=unknown").language,
+            Language::English
+        );
     }
 
     #[test]
@@ -312,7 +331,8 @@ mod tests {
 
     #[test]
     fn old_settings_without_font_keys_keep_the_native_font_default() {
-        let parsed = Settings::from_text("word_wrap=on\nzoom=125");
+        let parsed = Settings::from_text("word_wrap=on
+zoom=125");
         assert_eq!(parsed.default_font, None);
         assert!(parsed.default_word_wrap);
         assert_eq!(parsed.default_zoom.percent(), 125);
