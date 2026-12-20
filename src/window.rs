@@ -7,14 +7,17 @@ use windows::core::{w, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
     GetLastError, SetLastError, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WIN32_ERROR, WPARAM,
 };
-use windows::Win32::Graphics::Gdi::{HBRUSH, HDC};
+use windows::Win32::Graphics::Gdi::{
+    DrawTextW, FillRect, GetStockObject, SetBkMode, SetDCBrushColor, SetTextColor, HBRUSH,
+    HDC, DC_BRUSH, DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, OPAQUE, TRANSPARENT,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::{
     InitCommonControlsEx, EM_EMPTYUNDOBUFFER, EM_GETMODIFY, EM_GETSEL, EM_REPLACESEL,
     EM_SCROLLCARET, EM_SETMODIFY, EM_SETSEL, ICC_TAB_CLASSES, INITCOMMONCONTROLSEX, NMHDR,
     TAB_CONTROL_ITEM_STATE, TCIF_TEXT, TCITEMHEADERA_MASK, TCITEMW, TCM_DELETEALLITEMS,
     TCM_DELETEITEM, TCM_GETCURSEL, TCM_GETITEMCOUNT, TCM_INSERTITEMW, TCM_SETCURSEL, TCN_SELCHANGE,
-    TCS_BUTTONS, TCS_FLATBUTTONS, TCS_FOCUSNEVER,
+    TCS_BUTTONS, TCS_FOCUSNEVER, TCS_OWNERDRAWFIXED, TCM_GETITEMW,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
@@ -26,12 +29,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetMenu, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateAcceleratorW,
     TranslateMessage, UnregisterClassW, BN_CLICKED, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT,
     EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_NOHIDESEL, ES_WANTRETURN,
-    GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, IDC_ARROW, MSG, SWP_NOACTIVATE,
+    GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, IDC_ARROW, MSG, ODS_SELECTED, SWP_NOACTIVATE,
     SWP_NOZORDER, SW_HIDE, SW_SHOWNORMAL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
-    WM_COPY, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_DPICHANGED, WM_GETTEXT,
+    WM_COPY, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_DPICHANGED, WM_DRAWITEM, WM_GETTEXT,
     WM_GETTEXTLENGTH, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY,
     WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES,
-    WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL, DRAWITEMSTRUCT,
 };
 
 use crate::app::{confirm_modified_document, AppState};
@@ -353,7 +356,7 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
 }
 
 fn create_tab_control(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String> {
-    const TAB_STYLE: u32 = WS_CHILD.0 | WS_VISIBLE.0 | TCS_BUTTONS | TCS_FLATBUTTONS | TCS_FOCUSNEVER;
+    const TAB_STYLE: u32 = WS_CHILD.0 | WS_VISIBLE.0 | TCS_BUTTONS | TCS_OWNERDRAWFIXED | TCS_FOCUSNEVER;
     // SAFETY: `parent` is the live main window; "SysTabControl32" and empty title are valid
     // Win32 class/title strings; the module instance is valid; TAB_CONTROL_ID identifies the
     // control and no creation data is needed.
@@ -487,7 +490,8 @@ fn create_status_bar(parent: HWND, hinstance: HINSTANCE) -> Result<(HWND, HWND),
 }
 
 fn create_new_tab_button(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String> {
-    const BUTTON_STYLE: u32 = WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0;
+    const BS_OWNERDRAW_STYLE: u32 = 0x000B;
+    const BUTTON_STYLE: u32 = WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_OWNERDRAW_STYLE;
     // SAFETY: `parent` is the live main window; "BUTTON" and "+" are static, null-terminated
     // UTF-16 literals; the module instance and unique child-control ID are valid.
     let button = unsafe {
@@ -2770,8 +2774,120 @@ unsafe extern "system" fn window_proc(
     handle_window_message(hwnd, msg, wparam, lparam)
 }
 
+fn draw_owner_draw_item(hwnd: HWND, draw: &DRAWITEMSTRUCT) -> bool {
+    if draw.CtlID != TAB_CONTROL_ID && draw.CtlID != NEW_TAB_BUTTON_ID {
+        return false;
+    }
+
+    let hdc = draw.hDC;
+    let rect = draw.rcItem;
+    let brush = HBRUSH(unsafe { GetStockObject(DC_BRUSH) }.0);
+    let is_tab = draw.CtlID == TAB_CONTROL_ID;
+    let selected = draw.itemState & ODS_SELECTED.0 != 0;
+
+    let background = if is_tab && selected {
+        theme::colorref(0x25, 0x28, 0x30)
+    } else if is_tab {
+        theme::colorref(0x19, 0x1B, 0x20)
+    } else {
+        theme::colorref(0x2B, 0x2E, 0x35)
+    };
+
+    // SAFETY: DRAWITEMSTRUCT is supplied by Windows for this synchronous owner-draw message.
+    // Its HDC and RECT remain valid until the handler returns; DC_BRUSH is a shared stock object.
+    unsafe {
+        let _ = SetDCBrushColor(hdc, background);
+        let _ = FillRect(hdc, &rect, brush);
+        let _ = SetBkMode(hdc, TRANSPARENT);
+        let _ = SetTextColor(
+            hdc,
+            if is_tab && !selected {
+                theme::MUTED_TEXT_COLOR
+            } else {
+                theme::TEXT_COLOR
+            },
+        );
+    }
+
+    if is_tab {
+        let tab_hwnd = with_state(hwnd, |state| state.tabs.tab_hwnd()).flatten();
+        let Some(tab_hwnd) = tab_hwnd else {
+            return true;
+        };
+        let mut label = [0u16; 256];
+        let mut item = TCITEMW {
+            mask: TCITEMHEADERA_MASK(TCIF_TEXT.0),
+            dwState: TAB_CONTROL_ITEM_STATE(0),
+            dwStateMask: TAB_CONTROL_ITEM_STATE(0),
+            pszText: PWSTR(label.as_mut_ptr()),
+            cchTextMax: label.len() as i32,
+            iImage: -1,
+            lParam: LPARAM(0),
+        };
+        // SAFETY: tab_hwnd is the live tab control; item and label are writable and remain alive
+        // for the synchronous TCM_GETITEMW call.
+        let result = unsafe {
+            SendMessageW(
+                tab_hwnd,
+                TCM_GETITEMW,
+                WPARAM(draw.itemID),
+                LPARAM(&mut item as *mut TCITEMW as isize),
+            )
+        };
+        if result.0 != 0 {
+            let mut text_rect = rect;
+            text_rect.left += 12;
+            text_rect.right -= 12;
+            // SAFETY: label is a live null-terminated UTF-16 buffer and text_rect is local.
+            unsafe {
+                let _ = DrawTextW(
+                    hdc,
+                    PCWSTR(label.as_ptr()),
+                    -1,
+                    &mut text_rect,
+                    DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS,
+                );
+            }
+        }
+
+        if selected {
+            let accent = HBRUSH(unsafe { GetStockObject(DC_BRUSH) }.0);
+            let mut underline = RECT {
+                left: rect.left,
+                top: rect.bottom - 2,
+                right: rect.right,
+                bottom: rect.bottom,
+            };
+            // SAFETY: same owner-draw HDC/RECT lifetime as above; DC_BRUSH is a stock brush.
+            unsafe {
+                let _ = SetDCBrushColor(hdc, theme::ACCENT_COLOR);
+                let _ = FillRect(hdc, &underline, accent);
+            }
+            underline.left = 0;
+        }
+    } else {
+        let mut text_rect = rect;
+        // SAFETY: static UTF-16 literal and local rectangle remain valid during DrawTextW.
+        unsafe {
+            let _ = DrawTextW(
+                hdc,
+                w!("+"),
+                1,
+                &mut text_rect,
+                DT_SINGLELINE | DT_VCENTER | DT_LEFT,
+            );
+        }
+    }
+    true
+}
+
 fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
+        WM_DRAWITEM if lparam.0 != 0 => {
+            // SAFETY: WM_DRAWITEM supplies a pointer to a DRAWITEMSTRUCT valid for this message.
+            let draw = unsafe { &*(lparam.0 as *const DRAWITEMSTRUCT) };
+            if draw_owner_draw_item(hwnd, draw) { LRESULT(1) } else { LRESULT(0) }
+        }
         // EDIT controls (and the static/disabled variant) ask their parent for text and
         // background colors here. Return the owned class brush, never a temporary GDI object.
         WM_CTLCOLOREDIT | WM_CTLCOLORSTATIC => {
