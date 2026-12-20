@@ -714,6 +714,7 @@ mod tests {
         let mut state = AppState::new();
         state.new_document();
         assert_eq!(state.window_title(Language::English), "Untitled - JustNotes");
+        assert_eq!(state.window_title(Language::Spanish), "Sin título - JustNotes");
 
         state
             .active_document_mut()
