@@ -2,6 +2,7 @@
 
 use std::ffi::c_void;
 use std::mem::size_of;
+use std::path::{Path, PathBuf};
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{
@@ -127,7 +128,7 @@ impl Drop for WindowState {
 }
 
 /// Run the native JustNotes application until the main window closes.
-pub fn run() -> Result<(), String> {
+pub fn run(initial_file: Option<PathBuf>) -> Result<(), String> {
     // SAFETY: A null module name requests the handle of the current executable module; the
     // returned HMODULE remains valid for the process lifetime and is not owned by the caller.
     let hinstance: HINSTANCE = unsafe { GetModuleHandleW(None) }
@@ -177,7 +178,7 @@ pub fn run() -> Result<(), String> {
         return Err(error);
     }
 
-    let result = create_and_run_window(hinstance);
+    let result = create_and_run_window(hinstance, initial_file);
 
     top_bar::unregister_classes(hinstance);
 
@@ -254,9 +255,12 @@ fn is_whitespace_unit(unit: u16) -> bool {
     char::from_u32(u32::from(unit)).is_some_and(char::is_whitespace)
 }
 
-fn create_and_run_window(hinstance: HINSTANCE) -> Result<(), String> {
+fn create_and_run_window(
+    hinstance: HINSTANCE,
+    initial_file: Option<PathBuf>,
+) -> Result<(), String> {
     let hwnd = create_main_window(hinstance)?;
-    let result = setup_and_run_window(hwnd, hinstance);
+    let result = setup_and_run_window(hwnd, hinstance, initial_file.as_deref());
 
     match result {
         Ok(()) => Ok(()),
@@ -267,9 +271,13 @@ fn create_and_run_window(hinstance: HINSTANCE) -> Result<(), String> {
     }
 }
 
-fn setup_and_run_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
+fn setup_and_run_window(
+    hwnd: HWND,
+    hinstance: HINSTANCE,
+    initial_file: Option<&Path>,
+) -> Result<(), String> {
     let accelerators = Accelerators::create()?;
-    setup_window(hwnd, hinstance)?;
+    setup_window(hwnd, hinstance, initial_file)?;
     run_message_loop(hwnd, &accelerators)
 }
 
@@ -352,7 +360,11 @@ fn apply_saved_window_placement(hwnd: HWND, settings: &Settings) {
     }
 }
 
-fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
+fn setup_window(
+    hwnd: HWND,
+    hinstance: HINSTANCE,
+    initial_file: Option<&Path>,
+) -> Result<(), String> {
     let tab_hwnd = top_bar::create_tab_bar(hwnd, hinstance, TAB_CONTROL_ID)?;
     let menu_bar_hwnd = top_bar::create_menu_bar(hwnd, hinstance, MENU_BAR_CONTROL_ID)?;
     let settings_path = settings::default_store_path();
@@ -379,13 +391,28 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
     }
     sync_menu_bar_labels(menu_bar_hwnd, settings.language);
 
+    // When Windows launches JustNotes for a file, load it as the initial document instead of
+    // creating an empty Untitled tab and opening the file in a second tab.
+    let mut initial_document = match initial_file {
+        Some(path) => match read_text_file(path) {
+            Ok(loaded) => {
+                Document::from_loaded(path.to_path_buf(), loaded.content, loaded.encoding)
+            }
+            Err(error) => {
+                dialogs::show_error(hwnd, &error.to_string());
+                Document::new()
+            }
+        },
+        None => Document::new(),
+    };
+    settings.apply_to_new_document(&mut initial_document);
+    let initial_text = initial_document.text_for_edit();
+    let initial_path = initial_document.path().cloned();
+
     let mut app = AppState::new();
     let doc_id = app
-        .try_new_document()
+        .try_add_document(initial_document)
         .ok_or_else(|| "document ID space is exhausted".to_string())?;
-    if let Some(document) = app.document_mut(doc_id) {
-        settings.apply_to_new_document(document);
-    }
     let mut tabs = TabsState::new();
     tabs.set_tab_hwnd(tab_hwnd)
         .map_err(|error| format!("failed to register tab control: {error}"))?;
@@ -415,8 +442,11 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
     sync_recent_menu(hwnd);
 
     refresh_tab_items(hwnd);
-    load_edit_text(hwnd, "")?;
+    load_edit_text(hwnd, &initial_text)?;
     activate_document(hwnd, Some(doc_id), doc_id)?;
+    if let Some(path) = initial_path.as_deref() {
+        record_recent(hwnd, path);
+    }
     apply_window_title(hwnd)?;
     resize_controls_to_client(hwnd)?;
     extend_caption_frame(hwnd);
