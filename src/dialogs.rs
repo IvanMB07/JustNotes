@@ -505,7 +505,6 @@ unsafe extern "system" fn line_prompt_proc(
 }
 
 const DLG_BS_AUTOCHECKBOX: u32 = 0x0003;
-const SETTINGS_TITLE: &str = "Settings";
 const SETTINGS_WRAP_ID: u16 = 100;
 const SETTINGS_ZOOM_ID: u16 = 101;
 const SETTINGS_FONT_BUTTON_ID: u16 = 102;
