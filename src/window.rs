@@ -14,7 +14,7 @@ use windows::Win32::UI::Controls::{
     EM_SCROLLCARET, EM_SETMODIFY, EM_SETSEL, ICC_TAB_CLASSES, INITCOMMONCONTROLSEX, NMHDR,
     TAB_CONTROL_ITEM_STATE, TCIF_TEXT, TCITEMHEADERA_MASK, TCITEMW, TCM_DELETEALLITEMS,
     TCM_DELETEITEM, TCM_GETCURSEL, TCM_GETITEMCOUNT, TCM_INSERTITEMW, TCM_SETCURSEL, TCN_SELCHANGE,
-    TCS_FOCUSNEVER, TCS_TABS,
+    TCS_BUTTONS, TCS_FLATBUTTONS, TCS_FOCUSNEVER,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
@@ -353,7 +353,7 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
 }
 
 fn create_tab_control(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String> {
-    const TAB_STYLE: u32 = WS_CHILD.0 | WS_VISIBLE.0 | TCS_TABS | TCS_FOCUSNEVER;
+    const TAB_STYLE: u32 = WS_CHILD.0 | WS_VISIBLE.0 | TCS_BUTTONS | TCS_FLATBUTTONS | TCS_FOCUSNEVER;
     // SAFETY: `parent` is the live main window; "SysTabControl32" and empty title are valid
     // Win32 class/title strings; the module instance is valid; TAB_CONTROL_ID identifies the
     // control and no creation data is needed.
