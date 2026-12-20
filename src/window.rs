@@ -27,10 +27,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_NOHIDESEL, ES_WANTRETURN,
     GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, IDC_ARROW, MSG, SS_RIGHT, SW_HIDE,
     SW_SHOWNORMAL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT,
-    WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_GETTEXT, WM_GETTEXTLENGTH, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONUP,
-    WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY, WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WM_SIZE,
-    WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_TABSTOP,
-    WS_VISIBLE, WS_VSCROLL,
+    WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_GETTEXT, WM_GETTEXTLENGTH, WM_KEYDOWN, WM_KEYUP,
+    WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY, WM_PASTE, WM_SETFOCUS, WM_SETFONT,
+    WM_SETTEXT, WM_SIZE, WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL,
+    WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
 use crate::app::{confirm_modified_document, AppState};
@@ -435,7 +435,8 @@ unsafe extern "system" fn edit_subclass_proc(
     // SAFETY: `hwnd` is the live EDIT control Windows passed to this subclass; comctl32 owns
     // the chain and DefSubclassProc forwards the unchanged parameters to the next procedure.
     let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
-    if matches!(msg, WM_KEYDOWN | WM_KEYUP | WM_LBUTTONUP | WM_SETFOCUS) && uid == EDIT_SUBCLASS_ID {
+    if matches!(msg, WM_KEYDOWN | WM_KEYUP | WM_LBUTTONUP | WM_SETFOCUS) && uid == EDIT_SUBCLASS_ID
+    {
         if refdata != 0 {
             refresh_status_bar(HWND(refdata as *mut c_void));
         }
