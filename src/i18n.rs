@@ -62,6 +62,7 @@ pub enum Text {
     SystemFont,
     AboutMessage,
     SaveChanges,
+    SaveChangesBeforeContinue,
     ConfirmMixedLineEndings,
     Continue,
     RemoveRecentFile,
@@ -187,6 +188,8 @@ pub const fn text(language: Language, key: Text) -> &'static str {
         (Language::Spanish, Text::AboutMessage) => "Un editor de texto nativo de Windows, ligero.",
         (Language::English, Text::SaveChanges) => "Save changes to",
         (Language::Spanish, Text::SaveChanges) => "¿Guardar los cambios de",
+        (Language::English, Text::SaveChangesBeforeContinue) => "before continuing?",
+        (Language::Spanish, Text::SaveChangesBeforeContinue) => "antes de continuar?",
         (Language::English, Text::ConfirmMixedLineEndings) => {
             "This document has mixed line endings. Saving will convert all of them to"
         }
@@ -297,6 +300,7 @@ mod tests {
             Text::SystemFont,
             Text::AboutMessage,
             Text::SaveChanges,
+            Text::SaveChangesBeforeContinue,
             Text::ConfirmMixedLineEndings,
             Text::Continue,
             Text::RemoveRecentFile,
