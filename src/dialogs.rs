@@ -137,6 +137,15 @@ fn show_info(owner: HWND, caption: PCWSTR, message: &str) {
     }
 }
 
+/// Build the unsaved-changes prompt in the selected application language.
+fn save_changes_prompt(document_name: &str, language: Language) -> String {
+    format!(
+        "{} \\\"{document_name}\\\" {}",
+        i18n::text(language, Text::SaveChanges),
+        i18n::text(language, Text::SaveChangesBeforeContinue)
+    )
+}
+
 /// Ask whether unsaved changes should be saved, discarded, or kept.
 pub fn ask_save_changes(owner: HWND, document_name: &str) -> SaveChoice {
     let message = format!("Save changes to \"{document_name}\" before continuing?");
@@ -150,9 +159,11 @@ pub fn ask_save_changes(owner: HWND, document_name: &str) -> SaveChoice {
 
 /// Ask before normalizing mixed line breaks to `eol_label` on save. The default button is No.
 /// Returns `true` only when the user confirms.
-pub fn confirm_eol_normalization(owner: HWND, eol_label: &str) -> bool {
+pub fn confirm_eol_normalization(owner: HWND, eol_label: &str, language: Language) -> bool {
     let message = format!(
-        "This document has mixed line endings. Saving will convert all of them to {eol_label}. Continue?"
+        "{} {eol_label}. {}",
+        i18n::text(language, Text::ConfirmMixedLineEndings),
+        i18n::text(language, Text::Continue)
     );
     let text = to_wide_null(&message);
     let style = MESSAGEBOX_STYLE(MB_YESNO.0 | MB_ICONQUESTION.0 | MB_DEFBUTTON2.0);
