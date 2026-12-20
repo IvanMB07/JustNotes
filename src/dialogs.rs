@@ -218,7 +218,10 @@ fn file_dialog_filter(language: Language) -> String {
 fn choose_file(owner: HWND, save: bool, language: Language) -> Result<Option<PathBuf>, String> {
     let mut buffer = vec![0u16; DIALOG_FILE_BUFFER_LEN];
     let filter = file_dialog_filter(language);
-    let filter_wide = filter.encode_utf16().chain(std::iter::once(0)).collect::<Vec<_>>();
+    let filter_wide = filter
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect::<Vec<_>>();
     let title = to_wide_null(&file_dialog_title(save, language));
     let flags = if save {
         OPEN_FILENAME_FLAGS(
