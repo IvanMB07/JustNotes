@@ -116,7 +116,10 @@ fn set_immersive_dark_mode(hwnd: HWND, attribute: DWMWINDOWATTRIBUTE) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{colorref, ACCENT_COLOR, BACKGROUND_COLOR, BORDER_COLOR, MUTED_TEXT_COLOR, SURFACE_COLOR, TEXT_COLOR};
+    use super::{
+        colorref, ACCENT_COLOR, BACKGROUND_COLOR, BORDER_COLOR, MUTED_TEXT_COLOR, SURFACE_COLOR,
+        TEXT_COLOR,
+    };
     use windows::Win32::Foundation::COLORREF;
 
     #[test]
