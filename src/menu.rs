@@ -572,7 +572,7 @@ pub fn apply_language(menu_bar: HMENU, language: Language) -> Result<(), String>
     for (menu, command, key) in commands {
         let translated = i18n::text(language, key);
         let label = match command_shortcut(command) {
-            Some(shortcut) => format!("{translated}\\t{shortcut}"),
+            Some(shortcut) => format!("{translated}\t{shortcut}"),
             None => translated.to_string(),
         };
         let label = to_wide_null(&label);
