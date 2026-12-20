@@ -8,10 +8,10 @@ use windows::Win32::Foundation::{BOOL, COLORREF, HWND};
 use windows::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE,
 };
-use windows::Win32::UI::Controls::SetWindowTheme;
 use windows::Win32::Graphics::Gdi::{
     CreateSolidBrush, DeleteObject, SetBkColor, SetBkMode, SetTextColor, HBRUSH, HDC, OPAQUE,
 };
+use windows::Win32::UI::Controls::SetWindowTheme;
 
 /// Convert 8-bit RGB channels to a Win32 `COLORREF` (`0x00BBGGRR`).
 pub const fn colorref(r: u8, g: u8, b: u8) -> COLORREF {
