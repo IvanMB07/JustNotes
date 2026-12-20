@@ -14,6 +14,7 @@ pub mod find_bar_input;
 pub mod font;
 pub mod goto;
 pub mod icon;
+pub mod i18n;
 pub mod menu;
 pub mod recent;
 pub mod settings;
