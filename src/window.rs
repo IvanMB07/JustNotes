@@ -322,7 +322,11 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
     )?;
     sync_recent_menu(hwnd);
 
-    insert_tab_item(hwnd, 0, "Untitled")?;
+    let initial_title = with_state(hwnd, |state| {
+        crate::i18n::text(state.settings.language, crate::i18n::Text::Untitled).to_string()
+    })
+    .ok_or_else(|| "window state is not initialized".to_string())?;
+    insert_tab_item(hwnd, 0, &initial_title)?;
     load_edit_text(hwnd, "")?;
     activate_document(hwnd, Some(doc_id), doc_id)?;
     apply_window_title(hwnd)?;
@@ -577,11 +581,11 @@ fn new_tab_bar_layout(client_width: i32) -> (i32, i32, i32) {
     (tab_width, tab_width + gap, button_width)
 }
 
-fn tab_label(document: &crate::document::Document) -> String {
+fn tab_label(document: &crate::document::Document, language: settings::Language) -> String {
     format!(
         "{}{}",
         if document.is_modified() { "*" } else { "" },
-        document.title()
+        document.display_title(language)
     )
 }
 
@@ -651,7 +655,7 @@ fn refresh_tab_items(hwnd: HWND) {
             .app
             .documents()
             .iter()
-            .map(tab_label)
+            .map(|document| tab_label(document, state.settings.language))
             .collect::<Vec<_>>()
     })
     .unwrap_or_default();
@@ -746,7 +750,7 @@ fn background_brush(hwnd: HWND) -> HBRUSH {
 }
 
 fn apply_window_title(hwnd: HWND) -> Result<(), String> {
-    let title = with_state(hwnd, |state| state.app.window_title())
+    let title = with_state(hwnd, |state| state.app.window_title(state.settings.language))
         .ok_or_else(|| "window state is not initialized".to_string())?;
     let wide = to_wide_null(&title);
     // SAFETY: `hwnd` is the live main window; `wide` is a live null-terminated UTF-16 buffer.
@@ -947,7 +951,11 @@ fn save_document(hwnd: HWND, doc_id: crate::document::DocumentId, save_as: bool)
         return false;
     };
     if plan == crate::document::SavePlan::ConfirmNormalization
-        && !dialogs::confirm_eol_normalization(hwnd, crate::eol::label(eol_format))
+        && !dialogs::confirm_eol_normalization(
+            hwnd,
+            crate::eol::label(eol_format),
+            with_state(hwnd, |state| state.settings.language).unwrap_or_default(),
+        )
     {
         return false;
     }
@@ -1255,7 +1263,7 @@ fn add_document_tab(hwnd: HWND, hinstance: HINSTANCE, document: Document) -> boo
         }
         return false;
     };
-    let label = with_state(hwnd, |state| state.app.document(doc_id).map(tab_label)).flatten();
+    let label = with_state(hwnd, |state| state.app.document(doc_id).map(|document| tab_label(document, state.settings.language))).flatten();
     let Some(label) = label else {
         if let Err(error) = destroy_unregistered_edit(edit)
             .and_then(|()| remove_destroyed_document(hwnd, doc_id, edit))
@@ -2169,7 +2177,7 @@ fn restore_document_after_close_failure(
     active_id: Option<crate::document::DocumentId>,
 ) -> Result<(), String> {
     let restore = match with_state(hwnd, |state| {
-        state.app.documents().get(index).map(tab_label)
+        state.app.documents().get(index).map(|document| tab_label(document, state.settings.language))
     })
     .flatten()
     {
@@ -2188,18 +2196,22 @@ fn restore_document_after_close_failure(
 }
 
 fn close_document_by_id(hwnd: HWND, doc_id: crate::document::DocumentId) {
-    let Some((modified, title)) = with_state(hwnd, |state| {
+    let Some((modified, title, language)) = with_state(hwnd, |state| {
         state
             .app
             .document(doc_id)
-            .map(|document| (document.is_modified(), document.title()))
+            .map(|document| (
+                document.is_modified(),
+                document.display_title(state.settings.language),
+                state.settings.language,
+            ))
     })
     .flatten() else {
         return;
     };
     if !confirm_modified_document(
         modified,
-        || dialogs::ask_save_changes(hwnd, &title),
+        || dialogs::ask_save_changes(hwnd, &title, language),
         || save_document(hwnd, doc_id, false),
     ) {
         return;
@@ -2636,11 +2648,14 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             .unwrap_or_default();
             let mut can_close = true;
             for doc_id in modified_ids {
-                let title = with_state(hwnd, |state| {
-                    state.app.document(doc_id).map(|document| document.title())
+                let (title, language) = with_state(hwnd, |state| {
+                    state.app.document(doc_id).map(|document| (
+                        document.display_title(state.settings.language),
+                        state.settings.language,
+                    ))
                 })
                 .flatten()
-                .unwrap_or_else(|| "Untitled".to_string());
+                .unwrap_or_else(|| ("Untitled".to_string(), settings::Language::default()));
                 if !confirm_modified_document(
                     true,
                     || dialogs::ask_save_changes(hwnd, &title),
