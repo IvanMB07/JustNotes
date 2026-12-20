@@ -120,8 +120,8 @@ Technical gate: before adding functionality the EDIT control may not support ade
 2. [ ] Font selection through the native Choose Font dialog, with safe ownership/lifetime of HFONT and per-document/application behavior defined.
 3. [ ] Configurable theme and accent selection. Keep the existing dark palette as the baseline unless the approved brief changes it.
 4. [ ] Persist preferences and window geometry under `%APPDATA%\JustNotes\`; define defaults, versioning, malformed-file behavior and atomic writes.
-5. [ ] Application icon and Windows manifest.
-6. [ ] Per-Monitor V2 DPI awareness and layout verification at multiple scale factors.
+5. [x] Application icon and embedded Windows application manifest (standard-user execution, Common Controls v6, Windows compatibility metadata and Per-Monitor V2 DPI awareness).
+6. [x] Per-Monitor V2 process awareness, suggested-window-rectangle handling on `WM_DPICHANGED`, and DPI-scaled core layout metrics. [ ] Manual verification at multiple scale factors and across monitors.
 7. [ ] Rounded corners only where supported, with graceful fallback and no custom window-frame rewrite unless approved.
 8. [ ] Verify contrast, keyboard focus, high-DPI rendering, native dialogs, menus and fallback behavior.
 

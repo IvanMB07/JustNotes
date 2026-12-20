@@ -16,21 +16,22 @@ use windows::Win32::UI::Controls::{
     TCM_DELETEITEM, TCM_GETCURSEL, TCM_GETITEMCOUNT, TCM_INSERTITEMW, TCM_SETCURSEL, TCN_SELCHANGE,
     TCS_FOCUSNEVER, TCS_TABS,
 };
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, DrawMenuBar,
     GetClassLongPtrW, GetClientRect, GetMenu, GetMessageW, GetWindowLongPtrW, IsWindow,
     LoadCursorW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SendMessageW,
-    SetMenu, SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateAcceleratorW,
+    SetMenu, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateAcceleratorW,
     TranslateMessage, UnregisterClassW, BN_CLICKED, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT,
     EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_NOHIDESEL, ES_WANTRETURN,
-    GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, IDC_ARROW, MSG, SW_HIDE, SW_SHOWNORMAL,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT,
-    WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_GETTEXT, WM_GETTEXTLENGTH, WM_KEYDOWN, WM_KEYUP,
-    WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY, WM_PASTE, WM_SETFOCUS, WM_SETFONT,
-    WM_SETTEXT, WM_SIZE, WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL,
-    WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, IDC_ARROW, MSG, SWP_NOACTIVATE,
+    SWP_NOZORDER, SW_HIDE, SW_SHOWNORMAL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
+    WM_COPY, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_DPICHANGED, WM_GETTEXT,
+    WM_GETTEXTLENGTH, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY,
+    WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES,
+    WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
 use crate::app::{confirm_modified_document, AppState};
@@ -558,8 +559,19 @@ fn edit_handle(hwnd: HWND) -> Option<HWND> {
 }
 
 /// Top of the editor in client pixels: below the tab row and, while shown, the find bar.
+fn scale_for_dpi(value: i32, dpi: u32) -> i32 {
+    let dpi = dpi.max(96);
+    ((i64::from(value) * i64::from(dpi) + 48) / 96) as i32
+}
+
+fn dpi_scale(hwnd: HWND, value: i32) -> i32 {
+    // GetDpiForWindow returns 96 for a window without a DPI context.
+    let dpi = unsafe { GetDpiForWindow(hwnd) };
+    scale_for_dpi(value, dpi)
+}
+
 fn editor_top(hwnd: HWND) -> i32 {
-    TAB_HEIGHT + with_state(hwnd, |state| state.find_bar.height()).unwrap_or(0)
+    dpi_scale(hwnd, TAB_HEIGHT) + with_state(hwnd, |state| state.find_bar.height()).unwrap_or(0)
 }
 
 fn resize_edit_to_client(hwnd: HWND, edit_hwnd: HWND) -> Result<(), String> {
@@ -569,7 +581,8 @@ fn resize_edit_to_client(hwnd: HWND, edit_hwnd: HWND) -> Result<(), String> {
         .map_err(|error| format!("failed to read main window client area: {error}"))?;
     let width = client_rect.right - client_rect.left;
     let top = editor_top(hwnd);
-    let height = (client_rect.bottom - client_rect.top - top - STATUS_BAR_HEIGHT).max(0);
+    let height =
+        (client_rect.bottom - client_rect.top - top - dpi_scale(hwnd, STATUS_BAR_HEIGHT)).max(0);
     // SAFETY: edit_hwnd is a newly created child of hwnd and the dimensions derive from the
     // successful client-rectangle query.
     unsafe { MoveWindow(edit_hwnd, 0, top, width, height, true) }
@@ -603,25 +616,29 @@ fn resize_controls_to_client(hwnd: HWND) -> Result<(), String> {
             )
         })
         .unwrap_or((None, None, None, None, Vec::new()));
-    let (tab_width, button_x, button_width) = new_tab_bar_layout(width);
+    let (tab_width, _, _) =
+        new_tab_bar_layout(width - dpi_scale(hwnd, NEW_TAB_BUTTON_GAP).min(width));
+    let tab_height = dpi_scale(hwnd, TAB_HEIGHT);
+    let button_width = dpi_scale(hwnd, NEW_TAB_BUTTON_WIDTH).min(width);
+    let button_x = (width - button_width).max(0);
 
     if let Some(tab_hwnd) = tab_hwnd {
         // SAFETY: `tab_hwnd` is a live child control of `hwnd`; dimensions come from the
         // successful client rectangle and place the tab bar across the top.
-        unsafe { MoveWindow(tab_hwnd, 0, 0, tab_width, TAB_HEIGHT, true) }
+        unsafe { MoveWindow(tab_hwnd, 0, 0, tab_width, tab_height, true) }
             .map_err(|error| format!("failed to resize tab control: {error}"))?;
     }
     if let Some(button_hwnd) = new_tab_button_hwnd {
         // SAFETY: `button_hwnd` is the live child button of `hwnd`; its position and width are
         // calculated within the client width and align it at the right edge of the tab row.
-        unsafe { MoveWindow(button_hwnd, button_x, 0, button_width, TAB_HEIGHT, true) }
+        unsafe { MoveWindow(button_hwnd, button_x, 0, button_width, tab_height, true) }
             .map_err(|error| format!("failed to resize new-tab button: {error}"))?;
     }
     if let Some(bar) = with_state(hwnd, |state| state.find_bar) {
-        bar.layout(width, TAB_HEIGHT);
+        bar.layout(width, tab_height);
     }
-    let status_y = (height - STATUS_BAR_HEIGHT).max(0);
-    let status_height = STATUS_BAR_HEIGHT.min(height.max(0));
+    let status_height = dpi_scale(hwnd, STATUS_BAR_HEIGHT).min(height.max(0));
+    let status_y = (height - status_height).max(0);
     // Keep the left information group in its own area and right-align the document
     // properties in a separate STATIC control. A small inset prevents edge clipping.
     let right_width = (width / 2).max(0);
@@ -649,7 +666,7 @@ fn resize_controls_to_client(hwnd: HWND) -> Result<(), String> {
     for edit_hwnd in edit_hwnds {
         // SAFETY: each edit HWND is a live child registered to this window; the remaining
         // client height is nonnegative for a valid window and MoveWindow is synchronous.
-        let edit_height = (height - top - STATUS_BAR_HEIGHT).max(0);
+        let edit_height = (height - top - dpi_scale(hwnd, STATUS_BAR_HEIGHT)).max(0);
         unsafe { MoveWindow(edit_hwnd, 0, top, width, edit_height, true) }
             .map_err(|error| format!("failed to resize EDIT control: {error}"))?;
     }
@@ -2782,6 +2799,26 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             let _ = resize_controls_to_client(hwnd);
             LRESULT(0)
         }
+        WM_DPICHANGED => {
+            // SAFETY: WM_DPICHANGED supplies a pointer to a suggested RECT valid for the
+            // duration of this message. SetWindowPos applies that monitor-adjusted outer rect.
+            let suggested = unsafe { &*(lparam.0 as *const RECT) };
+            let width = suggested.right - suggested.left;
+            let height = suggested.bottom - suggested.top;
+            let _ = unsafe {
+                SetWindowPos(
+                    hwnd,
+                    HWND::default(),
+                    suggested.left,
+                    suggested.top,
+                    width,
+                    height,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                )
+            };
+            let _ = resize_controls_to_client(hwnd);
+            LRESULT(0)
+        }
         WM_SETFOCUS => {
             if let Some(edit_hwnd) = edit_handle(hwnd) {
                 // SAFETY: `edit_hwnd` is the live child control; SetFocus changes focus on the
@@ -2897,8 +2934,8 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
 mod tests {
     use super::{
         apply_edit_change, classify_command_message, ctrl_wheel_delta, edit_styles_are_exclusive,
-        new_tab_bar_layout, word_delete_range, WindowCommand, WordDeleteDirection, EDIT_CONTROL_ID,
-        NEW_TAB_BUTTON_ID,
+        new_tab_bar_layout, scale_for_dpi, word_delete_range, WindowCommand, WordDeleteDirection,
+        EDIT_CONTROL_ID, NEW_TAB_BUTTON_ID,
     };
     use crate::app::AppState;
     use crate::document::Document;
@@ -3033,6 +3070,15 @@ mod tests {
             classify_command_message(WPARAM(9999), LPARAM(0)),
             WindowCommand::Unhandled
         );
+    }
+
+    #[test]
+    fn dpi_scaling_uses_96_dpi_as_the_logical_baseline() {
+        assert_eq!(scale_for_dpi(34, 96), 34);
+        assert_eq!(scale_for_dpi(34, 120), 43);
+        assert_eq!(scale_for_dpi(34, 144), 51);
+        assert_eq!(scale_for_dpi(26, 192), 52);
+        assert_eq!(scale_for_dpi(34, 0), 34);
     }
 
     #[test]
