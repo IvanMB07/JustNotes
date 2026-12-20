@@ -71,6 +71,9 @@ pub enum Text {
     CannotReadDateTime,
     InvalidZoom,
     Untitled,
+    StatusLine,
+    StatusColumn,
+    MixedLineEndings,
 }
 
 /// Return one localized string. Dynamic values are formatted by the caller.
@@ -220,6 +223,12 @@ pub const fn text(language: Language, key: Text) -> &'static str {
         }
         (Language::English, Text::Untitled) => "Untitled",
         (Language::Spanish, Text::Untitled) => "Sin título",
+        (Language::English, Text::StatusLine) => "Ln",
+        (Language::Spanish, Text::StatusLine) => "Lín.",
+        (Language::English, Text::StatusColumn) => "Col",
+        (Language::Spanish, Text::StatusColumn) => "Col.",
+        (Language::English, Text::MixedLineEndings) => "Mixed",
+        (Language::Spanish, Text::MixedLineEndings) => "Mixto",
     }
 }
 
@@ -315,6 +324,9 @@ mod tests {
             Text::CannotReadDateTime,
             Text::InvalidZoom,
             Text::Untitled,
+            Text::StatusLine,
+            Text::StatusColumn,
+            Text::MixedLineEndings,
         ];
         for key in keys {
             assert!(!text(Language::English, key).is_empty(), "English {key:?}");
