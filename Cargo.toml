@@ -28,3 +28,6 @@ windows = { version = "0.58", features = [
     "Win32_Globalization",
     "Win32_System_SystemInformation",
 ] }
+
+[build-dependencies]
+embed-manifest = "1.5.1"
