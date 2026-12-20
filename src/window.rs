@@ -750,8 +750,10 @@ fn background_brush(hwnd: HWND) -> HBRUSH {
 }
 
 fn apply_window_title(hwnd: HWND) -> Result<(), String> {
-    let title = with_state(hwnd, |state| state.app.window_title(state.settings.language))
-        .ok_or_else(|| "window state is not initialized".to_string())?;
+    let title = with_state(hwnd, |state| {
+        state.app.window_title(state.settings.language)
+    })
+    .ok_or_else(|| "window state is not initialized".to_string())?;
     let wide = to_wide_null(&title);
     // SAFETY: `hwnd` is the live main window; `wide` is a live null-terminated UTF-16 buffer.
     // SetWindowTextW copies the title and does not retain the pointer.
@@ -1263,7 +1265,13 @@ fn add_document_tab(hwnd: HWND, hinstance: HINSTANCE, document: Document) -> boo
         }
         return false;
     };
-    let label = with_state(hwnd, |state| state.app.document(doc_id).map(|document| tab_label(document, state.settings.language))).flatten();
+    let label = with_state(hwnd, |state| {
+        state
+            .app
+            .document(doc_id)
+            .map(|document| tab_label(document, state.settings.language))
+    })
+    .flatten();
     let Some(label) = label else {
         if let Err(error) = destroy_unregistered_edit(edit)
             .and_then(|()| remove_destroyed_document(hwnd, doc_id, edit))
@@ -2177,7 +2185,11 @@ fn restore_document_after_close_failure(
     active_id: Option<crate::document::DocumentId>,
 ) -> Result<(), String> {
     let restore = match with_state(hwnd, |state| {
-        state.app.documents().get(index).map(|document| tab_label(document, state.settings.language))
+        state
+            .app
+            .documents()
+            .get(index)
+            .map(|document| tab_label(document, state.settings.language))
     })
     .flatten()
     {
@@ -2197,14 +2209,13 @@ fn restore_document_after_close_failure(
 
 fn close_document_by_id(hwnd: HWND, doc_id: crate::document::DocumentId) {
     let Some((modified, title, language)) = with_state(hwnd, |state| {
-        state
-            .app
-            .document(doc_id)
-            .map(|document| (
+        state.app.document(doc_id).map(|document| {
+            (
                 document.is_modified(),
                 document.display_title(state.settings.language),
                 state.settings.language,
-            ))
+            )
+        })
     })
     .flatten() else {
         return;
@@ -2651,15 +2662,21 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             let mut can_close = true;
             for doc_id in modified_ids {
                 let (title, language) = with_state(hwnd, |state| {
-                    state.app.document(doc_id).map(|document| (
-                        document.display_title(state.settings.language),
-                        state.settings.language,
-                    ))
+                    state.app.document(doc_id).map(|document| {
+                        (
+                            document.display_title(state.settings.language),
+                            state.settings.language,
+                        )
+                    })
                 })
                 .flatten()
                 .unwrap_or_else(|| {
-                    let language = with_state(hwnd, |state| state.settings.language).unwrap_or_default();
-                    (crate::i18n::text(language, crate::i18n::Text::Untitled).to_string(), language)
+                    let language =
+                        with_state(hwnd, |state| state.settings.language).unwrap_or_default();
+                    (
+                        crate::i18n::text(language, crate::i18n::Text::Untitled).to_string(),
+                        language,
+                    )
                 });
                 if !confirm_modified_document(
                     true,
