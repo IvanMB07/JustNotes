@@ -9,7 +9,7 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::Graphics::Gdi::{
     DrawTextW, FillRect, GetStockObject, SetBkMode, SetDCBrushColor, SetTextColor, HBRUSH,
-    HDC, DC_BRUSH, DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, OPAQUE, TRANSPARENT,
+    HDC, DC_BRUSH, DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::{
@@ -2782,8 +2782,8 @@ fn draw_owner_draw_item(hwnd: HWND, draw: &DRAWITEMSTRUCT) -> bool {
     let hdc = draw.hDC;
     let rect = draw.rcItem;
     let brush = HBRUSH(unsafe { GetStockObject(DC_BRUSH) }.0);
-    let is_tab = draw.CtlID == TAB_CONTROL_ID;
-    let selected = draw.itemState & ODS_SELECTED.0 != 0;
+    let is_tab = draw.CtlID == TAB_CONTROL_ID as u32;
+    let selected = draw.itemState & ODS_SELECTED != 0;
 
     let background = if is_tab && selected {
         theme::colorref(0x25, 0x28, 0x30)
@@ -2830,7 +2830,7 @@ fn draw_owner_draw_item(hwnd: HWND, draw: &DRAWITEMSTRUCT) -> bool {
             SendMessageW(
                 tab_hwnd,
                 TCM_GETITEMW,
-                WPARAM(draw.itemID),
+                WPARAM(draw.itemID as usize),
                 LPARAM(&mut item as *mut TCITEMW as isize),
             )
         };
@@ -2852,7 +2852,7 @@ fn draw_owner_draw_item(hwnd: HWND, draw: &DRAWITEMSTRUCT) -> bool {
 
         if selected {
             let accent = HBRUSH(unsafe { GetStockObject(DC_BRUSH) }.0);
-            let mut underline = RECT {
+            let underline = RECT {
                 left: rect.left,
                 top: rect.bottom - 2,
                 right: rect.right,
@@ -2863,7 +2863,6 @@ fn draw_owner_draw_item(hwnd: HWND, draw: &DRAWITEMSTRUCT) -> bool {
                 let _ = SetDCBrushColor(hdc, theme::ACCENT_COLOR);
                 let _ = FillRect(hdc, &underline, accent);
             }
-            underline.left = 0;
         }
     } else {
         let mut text_rect = rect;
