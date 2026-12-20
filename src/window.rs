@@ -30,15 +30,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TrackPopupMenuEx,
     TranslateAcceleratorW, TranslateMessage, UnregisterClassW, BN_CLICKED, CS_DBLCLKS, CS_HREDRAW,
     CS_VREDRAW, CW_USEDEFAULT, EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE,
-    ES_NOHIDESEL, ES_WANTRETURN, GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, IDC_ARROW,
-    MSG, NCCALCSIZE_PARAMS, SB_VERT, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME,
-    SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_SHOWNORMAL, TPM_LEFTALIGN, TPM_TOPALIGN,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT,
-    WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_DPICHANGED, WM_GETFONT, WM_GETTEXT, WM_GETTEXTLENGTH,
-    WM_KEYDOWN, WM_KEYUP, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST,
-    WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_PAINT, WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT,
-    WM_SIZE, WM_SYSCHAR, WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL,
-    WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
+    ES_NOHIDESEL, ES_WANTRETURN, GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, HTCLOSE,
+    HTMAXBUTTON, HTMINBUTTON, IDC_ARROW, MSG, NCCALCSIZE_PARAMS, SB_VERT, SM_CXPADDEDBORDER,
+    SM_CXSIZEFRAME, SM_CYSIZEFRAME, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_SHOWNORMAL,
+    TPM_LEFTALIGN, TPM_TOPALIGN, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY,
+    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_DPICHANGED, WM_GETFONT, WM_GETTEXT,
+    WM_GETTEXTLENGTH, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCCALCSIZE,
+    WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_PAINT, WM_PASTE, WM_SETFOCUS,
+    WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_SYSCHAR, WM_SYSCOMMAND, WM_UNDO, WNDCLASSEXW,
+    WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
 };
 
 use crate::app::{confirm_modified_document, AppState};
@@ -590,9 +590,9 @@ fn maximized_caption_hit(
     let button_width = (buttons_width / 3).max(1);
     let index = ((point_x - (window.right - buttons_width)) / button_width).min(2);
     Some(LRESULT(match index {
-        0 => 8,  // HTMINBUTTON
-        1 => 9,  // HTMAXBUTTON
-        _ => 20, // HTCLOSE
+        0 => HTMINBUTTON as isize,
+        1 => HTMAXBUTTON as isize,
+        _ => HTCLOSE as isize,
     }))
 }
 
@@ -854,6 +854,12 @@ fn run_message_loop(hwnd: HWND, accelerators: &Accelerators) -> Result<(), Strin
         // SAFETY: `message` is a valid writable MSG; a null HWND filter retrieves messages for
         // the current thread, and zero min/max filters request all message types.
         let result = unsafe { GetMessageW(&mut message, HWND::default(), 0, 0) };
+        crate::trace::log(|| {
+            format!(
+                "GetMessageW result={} message=0x{:X}",
+                result.0, message.message
+            )
+        });
 
         if result.0 == -1 {
             // Called immediately after GetMessageW reported an error.
@@ -891,6 +897,20 @@ fn run_message_loop(hwnd: HWND, accelerators: &Accelerators) -> Result<(), Strin
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LastDocumentCloseAction {
+    PostWindowClose,
+    KeepWindowOpen,
+}
+
+fn last_document_close_action(is_empty: bool) -> LastDocumentCloseAction {
+    if is_empty {
+        LastDocumentCloseAction::PostWindowClose
+    } else {
+        LastDocumentCloseAction::KeepWindowOpen
     }
 }
 
@@ -2459,10 +2479,16 @@ fn close_document_by_id(hwnd: HWND, doc_id: crate::document::DocumentId) {
     };
 
     let (new_active, is_empty) = close_result;
-    if is_empty {
+    if last_document_close_action(is_empty) == LastDocumentCloseAction::PostWindowClose {
         // Closing the last tab closes the window, as Windows Notepad does. The document's own
         // save/discard/cancel answer was already taken above, and no document remains.
-        std::process::exit(0);
+        // SAFETY: `hwnd` is the live main window; PostMessageW only queues the message.
+        if let Err(error) = unsafe { PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0)) } {
+            dialogs::show_error(
+                hwnd,
+                &format!("failed to request the window close: {error}"),
+            );
+        }
     } else if let Some(active_id) = new_active {
         if let Err(error) = activate_document(hwnd, Some(active_id), active_id) {
             match rebuild_native_tabs(hwnd)
@@ -2857,9 +2883,6 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
                     unsafe { IsZoomed(hwnd) }.as_bool()
                 )
             });
-            if handled {
-                return dwm_result;
-            }
             if unsafe { IsZoomed(hwnd) }.as_bool() {
                 let mut window = RECT::default();
                 // SAFETY: `hwnd` is the live top-level window and `window` is writable.
@@ -2877,6 +2900,9 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
                 ) {
                     return hit;
                 }
+            }
+            if handled {
+                return dwm_result;
             }
             // SAFETY: `hwnd` is the live window receiving this message; the default procedure
             // classifies the remaining points (borders, caption, client area).
@@ -3017,16 +3043,6 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
         }
         WM_COMMAND => handle_command_message(hwnd, msg, wparam, lparam),
         WM_SYSCOMMAND => {
-            if wparam.0 & 0xFFF0 == 0xF060 {
-                let has_modified = with_state(hwnd, |state| {
-                    state.app.documents().iter().any(Document::is_modified)
-                })
-                .unwrap_or(false);
-                if !has_modified {
-                    std::process::exit(0);
-                }
-                return handle_window_message(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
-            }
             crate::trace::log(|| {
                 format!(
                     "WM_SYSCOMMAND cmd=0x{:X} maximized={}",
@@ -3040,6 +3056,7 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         WM_CLOSE => {
+            crate::trace::log(|| format!("WM_CLOSE hwnd=0x{:X}", hwnd.0 as usize));
             let modified_ids = with_state(hwnd, |state| {
                 state
                     .app
@@ -3087,6 +3104,9 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             }
         }
         WM_DESTROY => {
+            crate::trace::log(|| {
+                format!("WM_DESTROY hwnd=0x{:X} PostQuitMessage=0", hwnd.0 as usize)
+            });
             // SAFETY: No arguments or pointers are needed; PostQuitMessage only posts WM_QUIT
             // to the current UI thread's message queue. Windows destroys the child EDIT
             // control and attached menu automatically as part of destroying the parent window.
@@ -3094,6 +3114,7 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             LRESULT(0)
         }
         WM_NCDESTROY => {
+            crate::trace::log(|| format!("WM_NCDESTROY hwnd=0x{:X}", hwnd.0 as usize));
             // SAFETY: `hwnd` is being destroyed; retrieve and clear the Box pointer stored in
             // GWLP_USERDATA so it is freed exactly once and never used after destruction.
             let raw = unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) };
@@ -3118,8 +3139,8 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
 mod tests {
     use super::{
         apply_edit_change, classify_command_message, ctrl_wheel_delta, edit_styles_are_exclusive,
-        maximized_caption_hit, scale_for_dpi, word_delete_range, WindowCommand,
-        WordDeleteDirection, EDIT_CONTROL_ID,
+        last_document_close_action, maximized_caption_hit, scale_for_dpi, word_delete_range,
+        LastDocumentCloseAction, WindowCommand, WordDeleteDirection, EDIT_CONTROL_ID,
     };
     use crate::app::AppState;
     use crate::document::Document;
@@ -3128,6 +3149,18 @@ mod tests {
     use std::path::PathBuf;
     use windows::Win32::Foundation::{LPARAM, RECT, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::EN_CHANGE;
+
+    #[test]
+    fn last_document_close_posts_window_close_only_when_empty() {
+        assert_eq!(
+            last_document_close_action(true),
+            LastDocumentCloseAction::PostWindowClose
+        );
+        assert_eq!(
+            last_document_close_action(false),
+            LastDocumentCloseAction::KeepWindowOpen
+        );
+    }
 
     fn units(text: &str) -> Vec<u16> {
         text.encode_utf16().collect()
