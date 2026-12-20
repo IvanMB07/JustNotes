@@ -1463,9 +1463,15 @@ fn save_recent_files(state: &WindowState) {
 /// Rebuild the Open Recent submenu from the current history.
 fn sync_recent_menu(hwnd: HWND) {
     let (labels, language): (Vec<String>, settings::Language) = with_state(hwnd, |state| {
-        let labels = state.recent.paths().iter().map(|path| path.display().to_string()).collect();
+        let labels = state
+            .recent
+            .paths()
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect();
         (labels, state.settings.language)
-    }).unwrap_or_default();
+    })
+    .unwrap_or_default();
     // SAFETY: `hwnd` is the live main window. GetMenu takes no pointers and returns the menu bar
     // that the window owns, or null.
     let menu_bar = unsafe { GetMenu(hwnd) };

@@ -601,7 +601,11 @@ fn append_recent_submenu(popup: HMENU) -> windows::core::Result<()> {
 /// Replace the entries of the Open Recent submenu with `paths` (newest first). Each entry gets
 /// the identifier from `recent::recent_menu_id`, so the caller maps clicks back to indices.
 /// Also appends the "Clear Recent Files" command.
-pub fn refresh_recent_menu(menu_bar: HMENU, paths: &[String], language: Language) -> Result<(), String> {
+pub fn refresh_recent_menu(
+    menu_bar: HMENU,
+    paths: &[String],
+    language: Language,
+) -> Result<(), String> {
     // SAFETY: GetSubMenu takes no pointers and returns a handle owned by `menu_bar`, or null.
     let file_menu = unsafe { GetSubMenu(menu_bar, FILE_MENU_POSITION) };
     // SAFETY: as above, for the Open Recent item inside the File menu.
@@ -652,8 +656,15 @@ pub fn refresh_recent_menu(menu_bar: HMENU, paths: &[String], language: Language
     let clear_id = Command::ClearRecentFiles.id();
     // SAFETY: the label is a static null-terminated UTF-16 literal.
     let clear_label = to_wide_null(i18n::text(language, Text::ClearRecentFiles));
-    unsafe { AppendMenuW(recent_menu, MF_STRING, clear_id, PCWSTR(clear_label.as_ptr())) }
-        .map_err(|error| format!("failed to add clear recent files item: {error}"))?;
+    unsafe {
+        AppendMenuW(
+            recent_menu,
+            MF_STRING,
+            clear_id,
+            PCWSTR(clear_label.as_ptr()),
+        )
+    }
+    .map_err(|error| format!("failed to add clear recent files item: {error}"))?;
     Ok(())
 }
 
