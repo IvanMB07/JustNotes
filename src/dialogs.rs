@@ -657,7 +657,7 @@ fn settings_spec() -> DialogSpec {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP | DLG_BS_DEFPUSHBUTTON,
                 ex_style: 0,
                 x: 140,
-                y: 106,
+                y: 138,
                 cx: 50,
                 cy: 14,
                 id: IDOK.0 as u16,
