@@ -482,7 +482,6 @@ fn append_zoom_submenu(popup: HMENU) -> windows::core::Result<()> {
     Ok(())
 }
 
-
 /// Translate the labels of the existing native menus without rebuilding their handles.
 pub fn apply_language(menu_bar: HMENU, language: Language) -> Result<(), String> {
     let top = [
