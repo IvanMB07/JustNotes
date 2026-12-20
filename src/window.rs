@@ -2770,8 +2770,8 @@ mod tests {
 
     #[test]
     fn new_tab_bar_layout_reserves_button_space_at_right_edge() {
-        assert_eq!(new_tab_bar_layout(800), (764, 768, 32));
-        assert_eq!(new_tab_bar_layout(34), (0, 2, 32));
+        assert_eq!(new_tab_bar_layout(800), (758, 764, 36));
+        assert_eq!(new_tab_bar_layout(34), (0, 0, 34));
         assert_eq!(new_tab_bar_layout(20), (0, 0, 20));
         assert_eq!(new_tab_bar_layout(0), (0, 0, 0));
     }
