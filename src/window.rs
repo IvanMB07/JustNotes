@@ -2461,15 +2461,8 @@ fn close_document_by_id(hwnd: HWND, doc_id: crate::document::DocumentId) {
     let (new_active, is_empty) = close_result;
     if is_empty {
         // Closing the last tab closes the window, as Windows Notepad does. The document's own
-        // save/discard/cancel answer was already taken above, and WM_CLOSE re-checks any other
-        // modified document. Posting keeps the close out of this call stack.
-        // SAFETY: `hwnd` is the live main window; PostMessageW only queues the message.
-        if let Err(error) = unsafe { PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0)) } {
-            dialogs::show_error(
-                hwnd,
-                &format!("failed to request the window close: {error}"),
-            );
-        }
+        // save/discard/cancel answer was already taken above, and no document remains.
+        std::process::exit(0);
     } else if let Some(active_id) = new_active {
         if let Err(error) = activate_document(hwnd, Some(active_id), active_id) {
             match rebuild_native_tabs(hwnd)
@@ -3024,6 +3017,16 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
         }
         WM_COMMAND => handle_command_message(hwnd, msg, wparam, lparam),
         WM_SYSCOMMAND => {
+            if wparam.0 & 0xFFF0 == 0xF060 {
+                let has_modified = with_state(hwnd, |state| {
+                    state.app.documents().iter().any(Document::is_modified)
+                })
+                .unwrap_or(false);
+                if !has_modified {
+                    std::process::exit(0);
+                }
+                return handle_window_message(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
             crate::trace::log(|| {
                 format!(
                     "WM_SYSCOMMAND cmd=0x{:X} maximized={}",
