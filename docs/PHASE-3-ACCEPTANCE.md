@@ -377,3 +377,21 @@ cargo check
 cargo build --release
 cargo run
 ```
+
+## Localization — document names and confirmation prompts
+
+The application language applies to application-owned document labels and confirmation text. The document model keeps its internal fallback name unchanged; the UI resolves an untitled document to the selected language.
+
+### Windows manual checks
+
+| ID | Procedure | Expected |
+|---|---|---|
+| LOC-M01 | Set the application language to Spanish and create a new tab. | The tab label is `Sin título`; the window title is `Sin título - JustNotes`. |
+| LOC-M02 | Type text in that tab and close it. | The confirmation asks `¿Guardar los cambios de "Sin título" antes de continuar?`. |
+| LOC-M03 | Choose No, then repeat and choose Cancel. | No discards the tab; Cancel leaves the tab open. |
+| LOC-M04 | Change the application language while an untitled tab is open. | The existing tab label and window title update immediately. |
+| LOC-M05 | Save the untitled document under a file name. | The tab and window title use the actual file name, not the localized untitled label. |
+| LOC-M06 | Change the language to English and create a new tab. | The tab and window title use `Untitled`. |
+| LOC-M07 | Save a document with mixed line endings. | The normalization confirmation is displayed in the selected application language. |
+
+The Yes/No/Cancel button captions of the native Win32 message box follow the Windows display language; the prompt text follows the JustNotes application language.
