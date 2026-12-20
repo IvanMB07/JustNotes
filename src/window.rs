@@ -2389,7 +2389,9 @@ fn open_settings(hwnd: HWND) {
     let Some((path, find_bar)) = with_state(hwnd, |state| {
         state.settings = updated;
         (state.settings_path.clone(), state.find_bar)
-    }) else { return; };
+    }) else {
+        return;
+    };
     find_bar.set_language(updated.language);
     if let Some(path) = path {
         if let Err(error) = settings::save(&path, &updated) {

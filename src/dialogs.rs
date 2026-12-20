@@ -34,7 +34,6 @@ use crate::dialog_template::{
     build_dialog_template, dialog_user_data_offset, DialogItem, DialogSpec, ItemClass, DS_SETFONT,
 };
 use crate::font::EditorFont;
-use crate::i18n::{self, Text};
 use crate::settings::{self, Language, Settings};
 use crate::win32::to_wide_null;
 
@@ -386,7 +385,7 @@ fn go_to_line_spec(total_lines: usize) -> DialogSpec {
                 cy: 14,
                 id: IDOK.0 as u16,
                 class: ItemClass::Button,
-                title: t(Text::Ok),
+                title: "OK".to_string(),
             },
             DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP | DLG_BS_DEFPUSHBUTTON,
@@ -397,7 +396,7 @@ fn go_to_line_spec(total_lines: usize) -> DialogSpec {
                 cy: 14,
                 id: IDOK.0 as u16,
                 class: ItemClass::Button,
-                title: t(Text::Ok),
+                title: "OK".to_string(),
             },
             DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP,
@@ -408,7 +407,7 @@ fn go_to_line_spec(total_lines: usize) -> DialogSpec {
                 cy: 14,
                 id: IDCANCEL.0 as u16,
                 class: ItemClass::Button,
-                title: t(Text::Cancel),
+                title: "Cancel".to_string(),
             },
         ],
     }
@@ -527,7 +526,7 @@ struct SettingsState {
 /// Show the modal Settings dialog, filled with `current`. Returns the values confirmed with OK, or
 /// `None` when cancelled or when the dialog cannot be shown (after reporting the failure).
 pub fn prompt_settings(owner: HWND, current: &Settings) -> Option<Settings> {
-    let words = build_dialog_template(&settings_spec(current.language));
+    let words = build_dialog_template(&settings_spec());
     let template = pack_template_words(&words);
     let mut state = SettingsState {
         initial: *current,
@@ -567,8 +566,7 @@ pub fn prompt_settings(owner: HWND, current: &Settings) -> Option<Settings> {
     state.result
 }
 
-fn settings_spec(language: crate::settings::Language) -> DialogSpec {
-    let t = |key| i18n::text(language, key).to_string();
+fn settings_spec() -> DialogSpec {
     let check_style = DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP | DLG_BS_AUTOCHECKBOX;
     DialogSpec {
         style: DLG_WS_POPUP
@@ -582,7 +580,7 @@ fn settings_spec(language: crate::settings::Language) -> DialogSpec {
         y: 0,
         cx: 250,
         cy: 164,
-        title: t(Text::SettingsTitle),
+        title: SETTINGS_TITLE.to_string(),
         font_size: 8,
         font_name: "MS Shell Dlg".to_string(),
         items: vec![
@@ -595,7 +593,7 @@ fn settings_spec(language: crate::settings::Language) -> DialogSpec {
                 cy: 12,
                 id: SETTINGS_WRAP_ID,
                 class: ItemClass::Button,
-                title: t(Text::WordWrapNewDocuments),
+                title: "&Word wrap in new documents".to_string(),
             },
             DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE,
@@ -606,7 +604,7 @@ fn settings_spec(language: crate::settings::Language) -> DialogSpec {
                 cy: 10,
                 id: u16::MAX,
                 class: ItemClass::Static,
-                title: t(Text::ZoomNewDocuments),
+                title: "&Zoom in new documents (50 to 300 %):".to_string(),
             },
             DialogItem {
                 style: DLG_WS_CHILD
@@ -632,7 +630,7 @@ fn settings_spec(language: crate::settings::Language) -> DialogSpec {
                 cy: 10,
                 id: u16::MAX,
                 class: ItemClass::Static,
-                title: t(Text::FontNewDocuments),
+                title: "Font for new documents:".to_string(),
             },
             DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE,
@@ -643,7 +641,7 @@ fn settings_spec(language: crate::settings::Language) -> DialogSpec {
                 cy: 12,
                 id: SETTINGS_FONT_PREVIEW_ID,
                 class: ItemClass::Static,
-                title: t(Text::SystemDefault),
+                title: "System default".to_string(),
             },
             DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP,
@@ -654,7 +652,7 @@ fn settings_spec(language: crate::settings::Language) -> DialogSpec {
                 cy: 16,
                 id: SETTINGS_FONT_BUTTON_ID,
                 class: ItemClass::Button,
-                title: t(Text::ChooseFont),
+                title: "Choose...".to_string(),
             },
             DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE,
@@ -665,7 +663,7 @@ fn settings_spec(language: crate::settings::Language) -> DialogSpec {
                 cy: 10,
                 id: u16::MAX,
                 class: ItemClass::Static,
-                title: t(Text::ApplicationLanguage),
+                title: "Application language:".to_string(),
             },
             DialogItem {
                 style: check_style,
@@ -698,7 +696,7 @@ fn settings_spec(language: crate::settings::Language) -> DialogSpec {
                 cy: 14,
                 id: SETTINGS_FONT_RESET_ID,
                 class: ItemClass::Button,
-                title: t(Text::SystemFont),
+                title: "System font".to_string(),
             },
             DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP | DLG_BS_DEFPUSHBUTTON,
@@ -709,7 +707,7 @@ fn settings_spec(language: crate::settings::Language) -> DialogSpec {
                 cy: 14,
                 id: IDOK.0 as u16,
                 class: ItemClass::Button,
-                title: t(Text::Ok),
+                title: "OK".to_string(),
             },
             DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP,
@@ -720,7 +718,7 @@ fn settings_spec(language: crate::settings::Language) -> DialogSpec {
                 cy: 14,
                 id: IDCANCEL.0 as u16,
                 class: ItemClass::Button,
-                title: t(Text::Cancel),
+                title: "Cancel".to_string(),
             },
         ],
     }
@@ -852,7 +850,7 @@ unsafe extern "system" fn settings_prompt_proc(
 
 fn set_font_preview(hwnd: HWND, state: &mut SettingsState) {
     let text = state.draft_font.map_or_else(
-        || t(Text::SystemDefault),
+        || "System default".to_string(),
         |font| format!("{} — {} pt", font.family(), font.size_pt()),
     );
     set_dialog_text(hwnd, SETTINGS_FONT_PREVIEW_ID, &text);
