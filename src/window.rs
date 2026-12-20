@@ -2132,7 +2132,7 @@ fn rebuild_native_tabs(hwnd: HWND) -> Result<(), String> {
             .app
             .documents()
             .iter()
-            .map(tab_label)
+            .map(|document| tab_label(document, state.settings.language))
             .collect::<Vec<_>>();
         let active_index = state.app.active_id().and_then(|active_id| {
             state
@@ -2655,10 +2655,13 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
                     ))
                 })
                 .flatten()
-                .unwrap_or_else(|| ("Untitled".to_string(), settings::Language::default()));
+                .unwrap_or_else(|| {
+                    let language = with_state(hwnd, |state| state.settings.language).unwrap_or_default();
+                    (crate::i18n::text(language, crate::i18n::Text::Untitled).to_string(), language)
+                });
                 if !confirm_modified_document(
                     true,
-                    || dialogs::ask_save_changes(hwnd, &title),
+                    || dialogs::ask_save_changes(hwnd, &title, language),
                     || save_document(hwnd, doc_id, false),
                 ) {
                     can_close = false;
