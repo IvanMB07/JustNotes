@@ -9,7 +9,7 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::Graphics::Gdi::{
     DrawTextW, FillRect, GetStockObject, SetBkMode, SetDCBrushColor, SetTextColor, HBRUSH,
-    HDC, DC_BRUSH, DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, TRANSPARENT,
+    HDC, DC_BRUSH, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::{
@@ -33,7 +33,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SWP_NOZORDER, SW_HIDE, SW_SHOWNORMAL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
     WM_COPY, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_DPICHANGED, WM_DRAWITEM, WM_GETTEXT,
     WM_GETTEXTLENGTH, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY,
-    WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES,
+    WM_ERASEBKGND, WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES,
     WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
@@ -355,6 +355,33 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
     Ok(())
 }
 
+unsafe extern "system" fn tab_subclass_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _uid: usize,
+    _refdata: usize,
+) -> LRESULT {
+    if msg == WM_ERASEBKGND {
+        let mut rect = RECT::default();
+        // SAFETY: hwnd is the live tab control and rect is a valid writable RECT.
+        let _ = unsafe { GetClientRect(hwnd, &mut rect) };
+        let hdc = HDC(wparam.0 as *mut c_void);
+        let brush = HBRUSH(unsafe { GetStockObject(DC_BRUSH) }.0);
+        // SAFETY: WM_ERASEBKGND supplies a live HDC for this call; DC_BRUSH is a shared stock
+        // brush and the rectangle was obtained from the same live control.
+        unsafe {
+            let _ = SetDCBrushColor(hdc, theme::BACKGROUND_COLOR);
+            let _ = FillRect(hdc, &rect, brush);
+        }
+        return LRESULT(1);
+    }
+
+    // SAFETY: hwnd is the live tab control and comctl32 owns the subclass chain.
+    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+}
+
 fn create_tab_control(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String> {
     const TAB_STYLE: u32 = WS_CHILD.0 | WS_VISIBLE.0 | TCS_BUTTONS | TCS_OWNERDRAWFIXED | TCS_FOCUSNEVER;
     // SAFETY: `parent` is the live main window; "SysTabControl32" and empty title are valid
@@ -378,6 +405,13 @@ fn create_tab_control(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String
     }
     .map_err(|error| format!("failed to create native tab control: {error}"))?;
     theme::apply_dark_control(tab);
+    // SAFETY: tab is the live common control and tab_subclass_proc has the required SUBCLASSPROC
+    // signature. The subclass has no borrowed reference data and is removed with the control.
+    if !unsafe { SetWindowSubclass(tab, Some(tab_subclass_proc), 2, 0) }.as_bool() {
+        // SAFETY: tab was created above and has not been published in window state.
+        let _ = unsafe { DestroyWindow(tab) };
+        return Err("failed to install dark tab-strip painting".to_string());
+    }
     Ok(tab)
 }
 
@@ -2775,7 +2809,7 @@ unsafe extern "system" fn window_proc(
 }
 
 fn draw_owner_draw_item(hwnd: HWND, draw: &DRAWITEMSTRUCT) -> bool {
-    if draw.CtlID != TAB_CONTROL_ID && draw.CtlID != NEW_TAB_BUTTON_ID {
+    if draw.CtlID != TAB_CONTROL_ID as u32 && draw.CtlID != NEW_TAB_BUTTON_ID as u32 {
         return false;
     }
 
@@ -2873,7 +2907,7 @@ fn draw_owner_draw_item(hwnd: HWND, draw: &DRAWITEMSTRUCT) -> bool {
                 w!("+"),
                 1,
                 &mut text_rect,
-                DT_SINGLELINE | DT_VCENTER | DT_LEFT,
+                DT_SINGLELINE | DT_VCENTER | DT_CENTER,
             );
         }
     }
