@@ -397,7 +397,7 @@ fn go_to_line_spec(total_lines: usize) -> DialogSpec {
                 cy: 14,
                 id: IDOK.0 as u16,
                 class: ItemClass::Button,
-                title: t(Text::Ok),
+                title: "OK".to_string(),
             },
             DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP,
