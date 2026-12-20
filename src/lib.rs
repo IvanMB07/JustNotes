@@ -23,6 +23,7 @@ pub mod status_bar;
 pub mod tabs;
 pub mod theme;
 pub mod top_bar;
+pub mod trace;
 pub mod win32;
 pub mod window;
 pub mod wrap;

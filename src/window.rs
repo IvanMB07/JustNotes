@@ -36,9 +36,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT,
     WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_DPICHANGED, WM_GETFONT, WM_GETTEXT, WM_GETTEXTLENGTH,
     WM_KEYDOWN, WM_KEYUP, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST,
-    WM_PAINT, WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_SYSCHAR, WM_UNDO,
-    WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
-    WS_VSCROLL,
+    WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_PAINT, WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT,
+    WM_SIZE, WM_SYSCHAR, WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL,
+    WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
 };
 
 use crate::app::{confirm_modified_document, AppState};
@@ -303,6 +303,14 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
         .as_deref()
         .map(settings::load)
         .unwrap_or_default();
+    crate::trace::log(|| {
+        format!(
+            "settings loaded language={} word_wrap={} zoom={}",
+            settings.language.code(),
+            settings.default_word_wrap,
+            settings.default_zoom.percent()
+        )
+    });
     let edit_hwnd = create_edit_control(hwnd, hinstance, settings.default_word_wrap)?;
     let (status_bar_left_hwnd, status_bar_right_hwnd) = create_status_bar(hwnd, hinstance)?;
     let find_bar = find_bar::create(hwnd, hinstance, settings.language)?;
@@ -2822,11 +2830,39 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             let mut dwm_result = LRESULT(0);
             // SAFETY: `hwnd`, `wparam` and `lparam` are the values this message was delivered
             // with, and `dwm_result` is a writable LRESULT that DWM fills only when it returns TRUE.
-            if unsafe { DwmDefWindowProc(hwnd, msg, wparam, lparam, &mut dwm_result) }.as_bool() {
+            let handled =
+                unsafe { DwmDefWindowProc(hwnd, msg, wparam, lparam, &mut dwm_result) }.as_bool();
+            crate::trace::log(|| {
+                format!(
+                    "WM_NCHITTEST point=({},{}) dwm_handled={handled} dwm_result={} maximized={}",
+                    (lparam.0 & 0xFFFF) as i16,
+                    ((lparam.0 >> 16) & 0xFFFF) as i16,
+                    dwm_result.0,
+                    // SAFETY: `hwnd` is the live main window.
+                    unsafe { IsZoomed(hwnd) }.as_bool()
+                )
+            });
+            if handled {
                 return dwm_result;
             }
             // SAFETY: `hwnd` is the live window receiving this message; the default procedure
             // classifies the remaining points (borders, caption, client area).
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        WM_NCLBUTTONDOWN | WM_NCLBUTTONUP => {
+            crate::trace::log(|| {
+                format!(
+                    "{} hit=0x{:X}",
+                    if msg == WM_NCLBUTTONDOWN {
+                        "WM_NCLBUTTONDOWN"
+                    } else {
+                        "WM_NCLBUTTONUP"
+                    },
+                    wparam.0
+                )
+            });
+            // SAFETY: `hwnd` is the live window receiving this message; the default procedure
+            // performs the caption button action (minimize, maximize/restore, close).
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         WM_NCCALCSIZE => {
@@ -2892,6 +2928,15 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             LRESULT(0)
         }
         WM_SIZE => {
+            crate::trace::log(|| {
+                format!(
+                    "WM_SIZE client={}x{} maximized={}",
+                    lparam.0 & 0xFFFF,
+                    (lparam.0 >> 16) & 0xFFFF,
+                    // SAFETY: `hwnd` is the live main window.
+                    unsafe { IsZoomed(hwnd) }.as_bool()
+                )
+            });
             // A resize failure inside the window procedure cannot be returned to a caller;
             // keep running with the controls at their previous bounds.
             let _ = resize_controls_to_client(hwnd);
@@ -2939,6 +2984,14 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
         }
         WM_COMMAND => handle_command_message(hwnd, msg, wparam, lparam),
         WM_SYSCOMMAND => {
+            crate::trace::log(|| {
+                format!(
+                    "WM_SYSCOMMAND cmd=0x{:X} maximized={}",
+                    wparam.0 & 0xFFF0,
+                    // SAFETY: `hwnd` is the live main window.
+                    unsafe { IsZoomed(hwnd) }.as_bool()
+                )
+            });
             // Let DefWindowProcW handle minimize/maximize/close properly;
             // the existing WM_CLOSE handler will run its modified-document check when SC_CLOSE is used.
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
