@@ -341,7 +341,7 @@ fn create_tab_control(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String
     // SAFETY: `parent` is the live main window; "SysTabControl32" and empty title are valid
     // Win32 class/title strings; the module instance is valid; TAB_CONTROL_ID identifies the
     // control and no creation data is needed.
-    unsafe {
+    let tab = unsafe {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             w!("SysTabControl32"),
@@ -357,7 +357,9 @@ fn create_tab_control(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String
             None,
         )
     }
-    .map_err(|error| format!("failed to create native tab control: {error}"))
+    .map_err(|error| format!("failed to create native tab control: {error}"))?;
+    theme::apply_dark_control(tab);
+    Ok(tab)
 }
 
 fn create_edit_control(
@@ -429,7 +431,7 @@ fn create_new_tab_button(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, Str
     const BUTTON_STYLE: u32 = WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0;
     // SAFETY: `parent` is the live main window; "BUTTON" and "+" are static, null-terminated
     // UTF-16 literals; the module instance and unique child-control ID are valid.
-    unsafe {
+    let button = unsafe {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             w!("BUTTON"),
@@ -445,7 +447,9 @@ fn create_new_tab_button(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, Str
             None,
         )
     }
-    .map_err(|error| format!("failed to create new-tab button: {error}"))
+    .map_err(|error| format!("failed to create new-tab button: {error}"))?;
+    theme::apply_dark_control(button);
+    Ok(button)
 }
 
 fn set_window_state(hwnd: HWND, state: Box<WindowState>) -> Result<(), String> {
