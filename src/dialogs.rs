@@ -376,7 +376,10 @@ fn go_to_line_spec(total_lines: usize) -> DialogSpec {
                 class: ItemClass::Edit,
                 title: String::new(),
             },
-            DialogItem {\n                style: DLG_WS_CHILD | DLG_WS_VISIBLE,\n                ex_style: 0,\n                x: 8,\n                y: 104,\n                cx: 80,\n                cy: 10,\n                id: u16::MAX,\n                class: ItemClass::Static,\n                title: "Application language:".to_string(),\n            },\n            DialogItem {\n                style: check_style,\n                ex_style: 0,\n                x: 8,\n                y: 116,\n                cx: 70,\n                cy: 12,\n                id: SETTINGS_LANGUAGE_EN_ID,\n                class: ItemClass::Button,\n                title: "English".to_string(),\n            },\n            DialogItem {\n                style: check_style,\n                ex_style: 0,\n                x: 84,\n                y: 116,\n                cx: 70,\n                cy: 12,\n                id: SETTINGS_LANGUAGE_ES_ID,\n                class: ItemClass::Button,\n                title: "Español".to_string(),\n            },\n            DialogItem {\n                style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP | DLG_BS_DEFPUSHBUTTON,
+            DialogItem {\n                style: DLG_WS_CHILD | DLG_WS_VISIBLE,\n                ex_style: 0,\n                x: 8,\n                y: 104,\n                cx: 80,\n                cy: 10,\n                id: u16::MAX,\n                class: ItemClass::Static,\n                title: "Application language:".to_string(),
+            },\n            DialogItem {\n                style: check_style,\n                ex_style: 0,\n                x: 8,\n                y: 116,\n                cx: 70,\n                cy: 12,\n                id: SETTINGS_LANGUAGE_EN_ID,\n                class: ItemClass::Button,\n                title: "English".to_string(),
+            },\n            DialogItem {\n                style: check_style,\n                ex_style: 0,\n                x: 84,\n                y: 116,\n                cx: 70,\n                cy: 12,\n                id: SETTINGS_LANGUAGE_ES_ID,\n                class: ItemClass::Button,\n                title: "Español".to_string(),
+            },\n            DialogItem {\n                style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP | DLG_BS_DEFPUSHBUTTON,
                 ex_style: 0,
                 x: 80,
                 y: 44,
@@ -705,14 +708,24 @@ unsafe extern "system" fn settings_prompt_proc(
                     SETTINGS_ZOOM_ID,
                     &state.initial.default_zoom.percent().to_string(),
                 );
-                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_EN_ID, state.initial.language == Language::English);\n                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_ES_ID, state.initial.language == Language::Spanish);\n                set_font_preview(hwnd, state);
+                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_EN_ID, state.initial.language == Language::English);
+                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_ES_ID, state.initial.language == Language::Spanish);\n                set_font_preview(hwnd, state);
             }
             1
         }
         WM_COMMAND => {
             // The control id is the low word of wParam; the notification code is the high word.
             let id = (wparam.0 & 0xFFFF) as i32;
-            if id == i32::from(SETTINGS_LANGUAGE_EN_ID) {\n                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_EN_ID, true);\n                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_ES_ID, false);\n                return 1;\n            }\n            if id == i32::from(SETTINGS_LANGUAGE_ES_ID) {\n                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_EN_ID, false);\n                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_ES_ID, true);\n                return 1;\n            }\n            if id == i32::from(SETTINGS_FONT_RESET_ID) {
+            if id == i32::from(SETTINGS_LANGUAGE_EN_ID) {
+                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_EN_ID, true);
+                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_ES_ID, false);
+                return 1;
+            }
+            if id == i32::from(SETTINGS_LANGUAGE_ES_ID) {
+                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_EN_ID, false);
+                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_ES_ID, true);
+                return 1;
+            }\n            if id == i32::from(SETTINGS_FONT_RESET_ID) {
                 let raw = unsafe {
                     GetWindowLongPtrW(
                         hwnd,
@@ -746,7 +759,8 @@ unsafe extern "system" fn settings_prompt_proc(
                     show_error(hwnd, "Enter a zoom from 50 to 300 percent.");
                     return 1;
                 };
-                let wrap = is_dialog_checked(hwnd, SETTINGS_WRAP_ID);\n                let language = if is_dialog_checked(hwnd, SETTINGS_LANGUAGE_ES_ID) { Language::Spanish } else { Language::English };
+                let wrap = is_dialog_checked(hwnd, SETTINGS_WRAP_ID);
+                let language = if is_dialog_checked(hwnd, SETTINGS_LANGUAGE_ES_ID) { Language::Spanish } else { Language::English };
                 // SAFETY: the user data holds the state pointer stored in WM_INITDIALOG.
                 let raw = unsafe {
                     GetWindowLongPtrW(
