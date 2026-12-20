@@ -19,7 +19,13 @@ pub const fn colorref(r: u8, g: u8, b: u8) -> COLORREF {
 
 /// Charcoal background (`#191B20`).
 pub const BACKGROUND_COLOR: COLORREF = colorref(0x19, 0x1B, 0x20);
-/// Orange accent (`#FF7B1D`), reserved for future interactive accents rather than body text.
+/// Raised surface used by the tab strip and secondary chrome (`#22252B`).
+pub const SURFACE_COLOR: COLORREF = colorref(0x22, 0x25, 0x2B);
+/// Subtle separators and inactive outlines (`#30343C`).
+pub const BORDER_COLOR: COLORREF = colorref(0x30, 0x34, 0x3C);
+/// Muted labels and secondary metadata (`#9298A3`).
+pub const MUTED_TEXT_COLOR: COLORREF = colorref(0x92, 0x98, 0xA3);
+/// Orange accent (`#FF7B1D`) for selected states and small highlights.
 pub const ACCENT_COLOR: COLORREF = colorref(0xFF, 0x7B, 0x1D);
 /// Soft white text (`#ECEEF2`).
 pub const TEXT_COLOR: COLORREF = colorref(0xEC, 0xEE, 0xF2);
@@ -99,12 +105,15 @@ fn set_immersive_dark_mode(hwnd: HWND, attribute: DWMWINDOWATTRIBUTE) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{colorref, ACCENT_COLOR, BACKGROUND_COLOR, TEXT_COLOR};
+    use super::{colorref, ACCENT_COLOR, BACKGROUND_COLOR, BORDER_COLOR, MUTED_TEXT_COLOR, SURFACE_COLOR, TEXT_COLOR};
     use windows::Win32::Foundation::COLORREF;
 
     #[test]
     fn palette_matches_agreed_colors() {
         assert_eq!(BACKGROUND_COLOR, COLORREF(0x201B19));
+        assert_eq!(SURFACE_COLOR, COLORREF(0x2B2522));
+        assert_eq!(BORDER_COLOR, COLORREF(0x3C3430));
+        assert_eq!(MUTED_TEXT_COLOR, COLORREF(0xA39892));
         assert_eq!(ACCENT_COLOR, COLORREF(0x1D7BFF));
         assert_eq!(TEXT_COLOR, COLORREF(0xF2EEEC));
     }
