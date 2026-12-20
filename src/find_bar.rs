@@ -122,7 +122,19 @@ pub fn create(parent: HWND, hinstance: HINSTANCE) -> Result<FindBar, String> {
         STATUS_LABEL_ID,
     )?;
 
-    for control in [query, replace, next, previous, match_case, wrap_around, expand, replace_button, replace_all, close, status] {
+    for control in [
+        query,
+        replace,
+        next,
+        previous,
+        match_case,
+        wrap_around,
+        expand,
+        replace_button,
+        replace_all,
+        close,
+        status,
+    ] {
         theme::apply_dark_control(control);
     }
 
