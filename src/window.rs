@@ -581,7 +581,7 @@ fn resize_controls_to_client(hwnd: HWND) -> Result<(), String> {
                 .collect::<Vec<_>>(),
         )
     })
-    .unwrap_or((None, None, Vec::new()));
+    .unwrap_or((None, None, None, Vec::new()));
     let (tab_width, button_x, button_width) = new_tab_bar_layout(width);
 
     if let Some(tab_hwnd) = tab_hwnd {
