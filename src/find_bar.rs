@@ -13,6 +13,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_KEYDOWN, WS_BORDER, WS_CHILD, WS_TABSTOP,
 };
 
+use crate::i18n::{self, Text};
+use crate::settings::Language;
 use crate::find_bar_input::{
     field_key, swallowed_char, CLOSE_BUTTON_ID, EXPAND_BUTTON_ID, MATCH_CASE_ID, NEXT_BUTTON_ID,
     PREVIOUS_BUTTON_ID, QUERY_FIELD_ID, REPLACE_ALL_BUTTON_ID, REPLACE_BUTTON_ID, REPLACE_FIELD_ID,
@@ -67,7 +69,7 @@ pub struct FindBar {
 }
 
 /// Create the find bar's controls as hidden children of `parent`.
-pub fn create(parent: HWND, hinstance: HINSTANCE) -> Result<FindBar, String> {
+pub fn create(parent: HWND, hinstance: HINSTANCE, language: Language) -> Result<FindBar, String> {
     let query = control(parent, hinstance, w!("EDIT"), EDIT_STYLE, QUERY_FIELD_ID)?;
     let replace = control(parent, hinstance, w!("EDIT"), EDIT_STYLE, REPLACE_FIELD_ID)?;
     let next = control(
@@ -152,29 +154,10 @@ pub fn create(parent: HWND, hinstance: HINSTANCE) -> Result<FindBar, String> {
     set_text(next, "▼");
     set_text(previous, "▲");
     set_text(close, "✕");
-    set_text(match_case, "Match case");
-    set_text(wrap_around, "Wrap around");
-    set_text(replace_button, "Replace");
-    set_text(replace_all, "Replace all");
-    set_cue_banner(query, "Find");
-    set_cue_banner(replace, "Replace with");
     set_check(wrap_around, true);
-
-    Ok(FindBar {
-        query,
-        replace,
-        next,
-        previous,
-        match_case,
-        wrap_around,
-        expand,
-        replace_button,
-        replace_all,
-        close,
-        status,
-        visible: false,
-        expanded: false,
-    })
+    let bar = FindBar { query, replace, next, previous, match_case, wrap_around, expand, replace_button, replace_all, close, status, visible: false, expanded: false };
+    bar.set_language(language);
+    Ok(bar)
 }
 
 fn control(
@@ -207,6 +190,16 @@ fn control(
 }
 
 impl FindBar {
+    /// Update user-facing search controls for the selected language.
+    pub fn set_language(&self, language: Language) {
+        set_text(self.match_case, i18n::text(language, Text::MatchCase));
+        set_text(self.wrap_around, i18n::text(language, Text::WrapAround));
+        set_text(self.replace_button, i18n::text(language, Text::ReplaceButton));
+        set_text(self.replace_all, i18n::text(language, Text::ReplaceAllButton));
+        set_cue_banner(self.query, i18n::text(language, Text::FindPlaceholder));
+        set_cue_banner(self.replace, i18n::text(language, Text::ReplacePlaceholder));
+    }
+
     /// Height the bar takes above the editor, in pixels. Zero while hidden.
     pub fn height(&self) -> i32 {
         match (self.visible, self.expanded) {

@@ -279,7 +279,7 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
         .unwrap_or_default();
     let edit_hwnd = create_edit_control(hwnd, hinstance, settings.default_word_wrap)?;
     let new_tab_button_hwnd = create_new_tab_button(hwnd, hinstance)?;
-    let find_bar = find_bar::create(hwnd, hinstance)?;
+    let find_bar = find_bar::create(hwnd, hinstance, settings.language)?;
     let menu_bar = menu::create_menu_bar()?;
     // SAFETY: `hwnd` is the live main window and `menu_bar` is a valid owned menu handle.
     // On success the window owns the menu; on failure ownership remains with this function.
@@ -2386,18 +2386,18 @@ fn open_settings(hwnd: HWND) {
     if updated == current {
         return;
     }
-    let Some(path) = with_state(hwnd, |state| {
+    let Some((path, find_bar)) = with_state(hwnd, |state| {
         state.settings = updated;
-        state.settings_path.clone()
-    })
-    .flatten() else {
-        return;
-    };
-    if let Err(error) = settings::save(&path, &updated) {
+        (state.settings_path.clone(), state.find_bar)
+    }) else { return; };
+    find_bar.set_language(updated.language);
+    if let Some(path) = path {
+        if let Err(error) = settings::save(&path, &updated) {
         dialogs::show_error(
             hwnd,
             &format!("The new defaults apply to this session, but could not be saved: {error}"),
         );
+        }
     }
 }
 
