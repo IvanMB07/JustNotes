@@ -39,10 +39,6 @@ use crate::settings::{self, Language, Settings};
 use crate::win32::to_wide_null;
 
 const APP_TITLE: PCWSTR = w!("JustNotes");
-const OPEN_TITLE: PCWSTR = w!("Open");
-const SAVE_TITLE: PCWSTR = w!("Save As");
-const ABOUT_TITLE: PCWSTR = w!("About JustNotes");
-const FILE_FILTER: PCWSTR = w!("Text documents (*.txt)\0*.txt\0All files (*.*)\0*.*\0");
 const DEFAULT_EXTENSION: PCWSTR = w!("txt");
 const DIALOG_FILE_BUFFER_LEN: usize = 32768;
 
