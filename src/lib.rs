@@ -22,6 +22,7 @@ pub mod stamp;
 pub mod status_bar;
 pub mod tabs;
 pub mod theme;
+pub mod top_bar;
 pub mod win32;
 pub mod window;
 pub mod wrap;
