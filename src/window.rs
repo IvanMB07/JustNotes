@@ -558,10 +558,15 @@ fn edit_handle(hwnd: HWND) -> Option<HWND> {
 }
 
 /// Top of the editor in client pixels: below the tab row and, while shown, the find bar.
+fn scale_for_dpi(value: i32, dpi: u32) -> i32 {
+    let dpi = dpi.max(96);
+    ((i64::from(value) * i64::from(dpi) + 48) / 96) as i32
+}
+
 fn dpi_scale(hwnd: HWND, value: i32) -> i32 {
     // GetDpiForWindow returns 96 for a window without a DPI context.
-    let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
-    ((i64::from(value) * i64::from(dpi) + 48) / 96) as i32
+    let dpi = unsafe { GetDpiForWindow(hwnd) };
+    scale_for_dpi(value, dpi)
 }
 
 fn editor_top(hwnd: HWND) -> i32 {
@@ -2926,6 +2931,7 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
 mod tests {
     use super::{
         apply_edit_change, classify_command_message, ctrl_wheel_delta, edit_styles_are_exclusive,
+        scale_for_dpi,
         new_tab_bar_layout, word_delete_range, WindowCommand, WordDeleteDirection, EDIT_CONTROL_ID,
         NEW_TAB_BUTTON_ID,
     };
@@ -3062,6 +3068,15 @@ mod tests {
             classify_command_message(WPARAM(9999), LPARAM(0)),
             WindowCommand::Unhandled
         );
+    }
+
+    #[test]
+    fn dpi_scaling_uses_96_dpi_as_the_logical_baseline() {
+        assert_eq!(scale_for_dpi(34, 96), 34);
+        assert_eq!(scale_for_dpi(34, 120), 43);
+        assert_eq!(scale_for_dpi(34, 144), 51);
+        assert_eq!(scale_for_dpi(26, 192), 52);
+        assert_eq!(scale_for_dpi(34, 0), 34);
     }
 
     #[test]
