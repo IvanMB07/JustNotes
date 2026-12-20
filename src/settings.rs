@@ -330,8 +330,10 @@ zoom=120";
 
     #[test]
     fn old_settings_without_font_keys_keep_the_native_font_default() {
-        let parsed = Settings::from_text("word_wrap=on
-zoom=125");
+        let parsed = Settings::from_text(
+            "word_wrap=on
+zoom=125",
+        );
         assert_eq!(parsed.default_font, None);
         assert!(parsed.default_word_wrap);
         assert_eq!(parsed.default_zoom.percent(), 125);
