@@ -203,6 +203,7 @@ mod tests {
             default_word_wrap: wrap,
             default_zoom: ZoomLevel::from_percent(zoom),
             default_font: None,
+            language: Language::default(),
         }
     }
 
@@ -272,9 +273,9 @@ mod tests {
 
     #[test]
     fn language_round_trips_and_invalid_values_use_default() {
-        let spanish = Settings { language: Language::Spanish, ..Settings::default() };
-        assert_eq!(Settings::from_text(&spanish.to_text()).language, Language::Spanish);
-        assert_eq!(Settings::from_text("language=unknown").language, Language::English);
+        let spanish = Settings {\n            language: Language::Spanish,\n            ..Settings::default()\n        };
+        assert_eq!(\n            Settings::from_text(&spanish.to_text()).language,\n            Language::Spanish\n        );
+        assert_eq!(\n            Settings::from_text("language=unknown").language,\n            Language::English\n        );
     }
 
     #[test]
