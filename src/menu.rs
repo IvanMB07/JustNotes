@@ -777,7 +777,10 @@ mod tests {
         assert_eq!(super::command_shortcut(Command::Save), Some("Ctrl+S"));
         assert_eq!(super::command_shortcut(Command::Find), Some("Ctrl+F"));
         assert_eq!(super::command_shortcut(Command::FindNext), Some("F3"));
-        assert_eq!(super::command_shortcut(Command::FindPrevious), Some("Shift+F3"));
+        assert_eq!(
+            super::command_shortcut(Command::FindPrevious),
+            Some("Shift+F3")
+        );
         assert_eq!(super::command_shortcut(Command::InsertDateTime), Some("F5"));
         assert_eq!(super::command_shortcut(Command::Settings), None);
     }
