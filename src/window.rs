@@ -17,10 +17,11 @@ use windows::Win32::UI::Controls::{
     TCS_FOCUSNEVER, TCS_TABS,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, DrawMenuBar,
-    GetClassLongPtrW, GetClientRect, GetDpiForWindow, GetMenu, GetMessageW, GetWindowLongPtrW,
+    GetClassLongPtrW, GetClientRect, GetMenu, GetMessageW, GetWindowLongPtrW,
     IsWindow, LoadCursorW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW,
     SendMessageW, SetMenu, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
     TranslateAcceleratorW, TranslateMessage, UnregisterClassW, BN_CLICKED, CS_HREDRAW, CS_VREDRAW,
@@ -615,7 +616,7 @@ fn resize_controls_to_client(hwnd: HWND) -> Result<(), String> {
             )
         })
         .unwrap_or((None, None, None, None, Vec::new()));
-    let (tab_width, button_x, button_width) =
+    let (tab_width, _, _) =
         new_tab_bar_layout(width - dpi_scale(hwnd, NEW_TAB_BUTTON_GAP).min(width));
     let tab_height = dpi_scale(hwnd, TAB_HEIGHT);
     let button_width = dpi_scale(hwnd, NEW_TAB_BUTTON_WIDTH).min(width);
