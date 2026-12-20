@@ -935,9 +935,22 @@ fn is_dialog_checked(hwnd: HWND, id: u16) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{eol_confirmation_from_result, save_choice_from_result};
+    use super::{eol_confirmation_from_result, save_changes_prompt, save_choice_from_result};
+    use crate::settings::Language;
     use crate::app::SaveChoice;
     use windows::Win32::UI::WindowsAndMessaging::{IDCANCEL, IDNO, IDYES, MESSAGEBOX_RESULT};
+
+    #[test]
+    fn save_changes_prompt_uses_the_selected_language_and_document_name() {
+        assert_eq!(
+            save_changes_prompt("Sin título", Language::Spanish),
+            "¿Guardar los cambios de \"Sin título\" antes de continuar?"
+        );
+        assert_eq!(
+            save_changes_prompt("notes.txt", Language::English),
+            "Save changes to \"notes.txt\" before continuing?"
+        );
+    }
 
     #[test]
     fn eol_confirmation_requires_an_explicit_yes() {
