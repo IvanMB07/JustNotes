@@ -55,8 +55,8 @@ use crate::zoom_fonts::ZoomFonts;
 
 const WINDOW_CLASS_NAME: PCWSTR = w!("JustNotesMainWindow");
 const WINDOW_TITLE: PCWSTR = w!("JustNotes");
-const WINDOW_WIDTH: i32 = 800;
-const WINDOW_HEIGHT: i32 = 600;
+const WINDOW_WIDTH: i32 = 960;
+const WINDOW_HEIGHT: i32 = 680;
 const EDIT_CONTROL_ID: usize = 100;
 const TAB_CONTROL_ID: usize = 101;
 const NEW_TAB_BUTTON_ID: usize = 102;
@@ -64,9 +64,9 @@ const NEW_TAB_BUTTON_ID: usize = 102;
 const MK_CONTROL_WPARAM: usize = 0x0008;
 /// Subclass identifier for the wheel handler installed on every EDIT control.
 const EDIT_SUBCLASS_ID: usize = 1;
-const TAB_HEIGHT: i32 = 28;
-const NEW_TAB_BUTTON_WIDTH: i32 = 32;
-const NEW_TAB_BUTTON_GAP: i32 = 4;
+const TAB_HEIGHT: i32 = 34;
+const NEW_TAB_BUTTON_WIDTH: i32 = 36;
+const NEW_TAB_BUTTON_GAP: i32 = 6;
 
 const EDIT_STYLE: u32 = WS_CHILD.0
     | WS_VSCROLL.0
