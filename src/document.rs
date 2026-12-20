@@ -4,9 +4,9 @@ use std::num::NonZeroU64;
 use std::path::PathBuf;
 
 use crate::font::EditorFont;
-use crate::zoom::ZoomLevel;
 use crate::i18n::{self, Text};
 use crate::settings::Language;
+use crate::zoom::ZoomLevel;
 
 /// Stable, opaque identifier for a document registered in `AppState`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -492,21 +492,39 @@ mod tests {
     #[test]
     fn window_title_reflects_name_and_modified_state() {
         let mut doc = Document::new();
-        assert_eq!(doc.window_title(Language::English), "Untitled - JustNotes");
-        assert_eq!(doc.window_title(Language::Spanish), "Sin título - JustNotes");
+        assert_eq!(
+            doc.window_title(Language::English),
+            "Untitled - JustNotes"
+        );
+        assert_eq!(
+            doc.window_title(Language::Spanish),
+            "Sin título - JustNotes"
+        );
 
         doc.set_modified(true);
-        assert_eq!(doc.window_title(Language::English), "*Untitled - JustNotes");
-        assert_eq!(doc.window_title(Language::Spanish), "*Sin título - JustNotes");
+        assert_eq!(
+            doc.window_title(Language::English),
+            "*Untitled - JustNotes"
+        );
+        assert_eq!(
+            doc.window_title(Language::Spanish),
+            "*Sin título - JustNotes"
+        );
 
         let mut loaded = Document::from_loaded(
             PathBuf::from(r"C:\docs\document.txt"),
             String::new(),
             Encoding::Utf8,
         );
-        assert_eq!(loaded.window_title(Language::English), "document.txt - JustNotes");
+        assert_eq!(
+            loaded.window_title(Language::English),
+            "document.txt - JustNotes"
+        );
         loaded.set_modified(true);
-        assert_eq!(loaded.window_title(Language::English), "*document.txt - JustNotes");
+        assert_eq!(
+            loaded.window_title(Language::English),
+            "*document.txt - JustNotes"
+        );
     }
 
     #[test]
