@@ -1287,6 +1287,8 @@ const SETTINGS_ZOOM_CAPACITY: usize = 16;
 /// Values shared between the caller and the settings dialog procedure for one modal call.
 struct SettingsState {
     initial: Settings,
+    draft_word_wrap: bool,
+    draft_language: Language,
     draft_font: Option<EditorFont>,
     preview_font: HFONT,
     result: Option<Settings>,
@@ -1299,6 +1301,8 @@ pub fn prompt_settings(owner: HWND, current: &Settings) -> Option<Settings> {
     let template = pack_template_words(&words);
     let mut state = SettingsState {
         initial: *current,
+        draft_word_wrap: current.default_word_wrap,
+        draft_language: current.language,
         draft_font: current.default_font,
         preview_font: HFONT(null_mut()),
         result: None,
@@ -1558,12 +1562,29 @@ unsafe extern "system" fn settings_prompt_proc(
             // The control id is the low word of wParam; the notification code is the high word.
             let id = (wparam.0 & 0xFFFF) as i32;
             if id == i32::from(SETTINGS_WRAP_ID) {
-                let checked = is_dialog_checked(hwnd, SETTINGS_WRAP_ID);
-                set_dialog_checked(hwnd, SETTINGS_WRAP_ID, !checked);
+                let raw = unsafe {
+                    GetWindowLongPtrW(
+                        hwnd,
+                        WINDOW_LONG_PTR_INDEX(dialog_user_data_offset() as i32),
+                    )
+                } as *mut SettingsState;
+                if let Some(state) = unsafe { raw.as_mut() } {
+                    state.draft_word_wrap = !state.draft_word_wrap;
+                    set_dialog_checked(hwnd, SETTINGS_WRAP_ID, state.draft_word_wrap);
+                }
                 invalidate_dialog_control(hwnd, SETTINGS_WRAP_ID);
                 return 1;
             }
             if id == i32::from(SETTINGS_LANGUAGE_EN_ID) {
+                let raw = unsafe {
+                    GetWindowLongPtrW(
+                        hwnd,
+                        WINDOW_LONG_PTR_INDEX(dialog_user_data_offset() as i32),
+                    )
+                } as *mut SettingsState;
+                if let Some(state) = unsafe { raw.as_mut() } {
+                    state.draft_language = Language::English;
+                }
                 set_dialog_checked(hwnd, SETTINGS_LANGUAGE_EN_ID, true);
                 set_dialog_checked(hwnd, SETTINGS_LANGUAGE_ES_ID, false);
                 invalidate_dialog_control(hwnd, SETTINGS_LANGUAGE_EN_ID);
@@ -1571,6 +1592,15 @@ unsafe extern "system" fn settings_prompt_proc(
                 return 1;
             }
             if id == i32::from(SETTINGS_LANGUAGE_ES_ID) {
+                let raw = unsafe {
+                    GetWindowLongPtrW(
+                        hwnd,
+                        WINDOW_LONG_PTR_INDEX(dialog_user_data_offset() as i32),
+                    )
+                } as *mut SettingsState;
+                if let Some(state) = unsafe { raw.as_mut() } {
+                    state.draft_language = Language::Spanish;
+                }
                 set_dialog_checked(hwnd, SETTINGS_LANGUAGE_EN_ID, false);
                 set_dialog_checked(hwnd, SETTINGS_LANGUAGE_ES_ID, true);
                 invalidate_dialog_control(hwnd, SETTINGS_LANGUAGE_EN_ID);
@@ -1611,12 +1641,6 @@ unsafe extern "system" fn settings_prompt_proc(
                     show_error(hwnd, "Enter a zoom from 50 to 300 percent.");
                     return 1;
                 };
-                let wrap = is_dialog_checked(hwnd, SETTINGS_WRAP_ID);
-                let language = if is_dialog_checked(hwnd, SETTINGS_LANGUAGE_ES_ID) {
-                    Language::Spanish
-                } else {
-                    Language::English
-                };
                 // SAFETY: the user data holds the state pointer stored in WM_INITDIALOG.
                 let raw = unsafe {
                     GetWindowLongPtrW(
@@ -1627,10 +1651,10 @@ unsafe extern "system" fn settings_prompt_proc(
                 // SAFETY: a non-null pointer refers to the live state of this modal call.
                 if let Some(state) = unsafe { raw.as_mut() } {
                     state.result = Some(Settings {
-                        default_word_wrap: wrap,
+                        default_word_wrap: state.draft_word_wrap,
                         default_zoom: zoom,
                         default_font: state.draft_font,
-                        language,
+                        language: state.draft_language,
                     });
                 }
                 // SAFETY: `hwnd` is the running dialog; EndDialog only marks it to close.
@@ -1713,12 +1737,6 @@ fn set_dialog_checked(hwnd: HWND, id: u16, checked: bool) {
     let state = if checked { BST_CHECKED } else { BST_UNCHECKED };
     // SAFETY: `hwnd` is the dialog being initialized and `id` names one of its check boxes.
     let _ = unsafe { CheckDlgButton(hwnd, i32::from(id), state) };
-}
-
-fn is_dialog_checked(hwnd: HWND, id: u16) -> bool {
-    // SAFETY: `hwnd` is the running dialog; IsDlgButtonChecked takes no pointers.
-    let checked = unsafe { IsDlgButtonChecked(hwnd, i32::from(id)) };
-    checked != 0
 }
 
 /// Repaint one ownerdraw checkbox after its checked state is changed in code.
