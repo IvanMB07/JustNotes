@@ -20,17 +20,17 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, DrawMenuBar,
-    GetClassLongPtrW, GetClientRect, GetMenu, GetMessageW, GetWindowLongPtrW, IsWindow,
-    LoadCursorW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SendMessageW,
-    SetMenu, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateAcceleratorW,
-    TranslateMessage, UnregisterClassW, BN_CLICKED, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, GetDpiForWindow, SWP_NOACTIVATE, SWP_NOZORDER,
-    EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_NOHIDESEL, ES_WANTRETURN,
-    GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, IDC_ARROW, MSG, SW_HIDE, SW_SHOWNORMAL,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT,
-    WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_GETTEXT, WM_GETTEXTLENGTH, WM_KEYDOWN, WM_KEYUP,
-    WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY, WM_PASTE, WM_SETFOCUS, WM_SETFONT,
-    WM_SETTEXT, WM_SIZE, WM_DPICHANGED, WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL,
-    WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    GetClassLongPtrW, GetClientRect, GetDpiForWindow, GetMenu, GetMessageW, GetWindowLongPtrW,
+    IsWindow, LoadCursorW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW,
+    SendMessageW, SetMenu, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
+    TranslateAcceleratorW, TranslateMessage, UnregisterClassW, BN_CLICKED, CS_HREDRAW, CS_VREDRAW,
+    CW_USEDEFAULT, EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_NOHIDESEL,
+    ES_WANTRETURN, GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, IDC_ARROW, MSG,
+    SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_SHOWNORMAL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
+    WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_DPICHANGED,
+    WM_GETTEXT, WM_GETTEXTLENGTH, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCDESTROY,
+    WM_NOTIFY, WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_UNDO, WNDCLASSEXW,
+    WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
 use crate::app::{confirm_modified_document, AppState};
@@ -580,7 +580,8 @@ fn resize_edit_to_client(hwnd: HWND, edit_hwnd: HWND) -> Result<(), String> {
         .map_err(|error| format!("failed to read main window client area: {error}"))?;
     let width = client_rect.right - client_rect.left;
     let top = editor_top(hwnd);
-    let height = (client_rect.bottom - client_rect.top - top - dpi_scale(hwnd, STATUS_BAR_HEIGHT)).max(0);
+    let height =
+        (client_rect.bottom - client_rect.top - top - dpi_scale(hwnd, STATUS_BAR_HEIGHT)).max(0);
     // SAFETY: edit_hwnd is a newly created child of hwnd and the dimensions derive from the
     // successful client-rectangle query.
     unsafe { MoveWindow(edit_hwnd, 0, top, width, height, true) }
@@ -614,7 +615,8 @@ fn resize_controls_to_client(hwnd: HWND) -> Result<(), String> {
             )
         })
         .unwrap_or((None, None, None, None, Vec::new()));
-    let (tab_width, button_x, button_width) = new_tab_bar_layout(width - dpi_scale(hwnd, NEW_TAB_BUTTON_GAP).min(width));
+    let (tab_width, button_x, button_width) =
+        new_tab_bar_layout(width - dpi_scale(hwnd, NEW_TAB_BUTTON_GAP).min(width));
     let tab_height = dpi_scale(hwnd, TAB_HEIGHT);
     let button_width = dpi_scale(hwnd, NEW_TAB_BUTTON_WIDTH).min(width);
     let button_x = (width - button_width).max(0);
@@ -2931,9 +2933,8 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
 mod tests {
     use super::{
         apply_edit_change, classify_command_message, ctrl_wheel_delta, edit_styles_are_exclusive,
-        scale_for_dpi,
-        new_tab_bar_layout, word_delete_range, WindowCommand, WordDeleteDirection, EDIT_CONTROL_ID,
-        NEW_TAB_BUTTON_ID,
+        new_tab_bar_layout, scale_for_dpi, word_delete_range, WindowCommand, WordDeleteDirection,
+        EDIT_CONTROL_ID, NEW_TAB_BUTTON_ID,
     };
     use crate::app::AppState;
     use crate::document::Document;
