@@ -140,15 +140,15 @@ fn show_info(owner: HWND, caption: PCWSTR, message: &str) {
 /// Build the unsaved-changes prompt in the selected application language.
 fn save_changes_prompt(document_name: &str, language: Language) -> String {
     format!(
-        "{} \\\"{document_name}\\\" {}",
+        "{} \"{document_name}\" {}",
         i18n::text(language, Text::SaveChanges),
         i18n::text(language, Text::SaveChangesBeforeContinue)
     )
 }
 
 /// Ask whether unsaved changes should be saved, discarded, or kept.
-pub fn ask_save_changes(owner: HWND, document_name: &str) -> SaveChoice {
-    let message = format!("Save changes to \"{document_name}\" before continuing?");
+pub fn ask_save_changes(owner: HWND, document_name: &str, language: Language) -> SaveChoice {
+    let message = save_changes_prompt(document_name, language);
     let text = to_wide_null(&message);
     let style = MESSAGEBOX_STYLE(MB_YESNOCANCEL.0 | MB_ICONQUESTION.0);
     // SAFETY: `owner` is the live main window; `text` is a live null-terminated UTF-16 buffer
