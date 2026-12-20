@@ -49,6 +49,10 @@ pub const BUTTON_PRESSED_COLOR: COLORREF = colorref(0x1E, 0x21, 0x28);
 pub const ACCENT_HOVER_COLOR: COLORREF = colorref(0xFF, 0x91, 0x42);
 /// Pressed fill for the orange primary button (`#E0680F`).
 pub const ACCENT_PRESSED_COLOR: COLORREF = colorref(0xE0, 0x68, 0x0F);
+/// Windows close-button hover red (`#E81123`).
+pub const CLOSE_HOVER_COLOR: COLORREF = colorref(0xE8, 0x11, 0x23);
+/// Darker close-button pressed red.
+pub const CLOSE_PRESSED_COLOR: COLORREF = colorref(0xB4, 0x0D, 0x1B);
 
 // Windows 10 version 1809 used attribute 19 before the documented value 20 was available.
 const DWMWA_USE_IMMERSIVE_DARK_MODE_PRE_20H1: i32 = 19;

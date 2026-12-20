@@ -12,7 +12,8 @@ use windows::Win32::Graphics::Dwm::{
     DWMWA_CAPTION_BUTTON_BOUNDS,
 };
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, EndPaint, GetDC, GetStockObject, GetTextMetricsW, ReleaseDC, SelectObject,
+    BeginPaint, EndPaint, FillRect, GetDC, GetStockObject, GetTextMetricsW, GetWindowDC, LineTo,
+    MoveToEx, ReleaseDC, SelectObject, SetDCBrushColor, SetDCPenColor, DC_BRUSH, DC_PEN,
     DEFAULT_GUI_FONT, HBRUSH, HDC, HGDIOBJ, PAINTSTRUCT, TEXTMETRICW,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -21,24 +22,28 @@ use windows::Win32::UI::Controls::{
     EM_REPLACESEL, EM_SCROLLCARET, EM_SETMODIFY, EM_SETSEL,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetFocus, SetFocus, TrackMouseEvent, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT,
+};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
-    GetClassLongPtrW, GetClientRect, GetMessageW, GetSubMenu, GetWindowLongPtrW, IsWindow,
-    IsZoomed, LoadCursorW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW,
+    GetClassLongPtrW, GetClientRect, GetMessageW, GetSubMenu, GetWindowLongPtrW, GetWindowRect,
+    IsWindow, IsZoomed, LoadCursorW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW,
     SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TrackPopupMenuEx,
     TranslateAcceleratorW, TranslateMessage, UnregisterClassW, BN_CLICKED, CS_DBLCLKS, CS_HREDRAW,
     CS_VREDRAW, CW_USEDEFAULT, EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE,
     ES_NOHIDESEL, ES_WANTRETURN, GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, HTCLOSE,
     HTMAXBUTTON, HTMINBUTTON, IDC_ARROW, MSG, NCCALCSIZE_PARAMS, SB_VERT, SM_CXPADDEDBORDER,
-    SM_CXSIZEFRAME, SM_CYSIZEFRAME, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_SHOWNORMAL,
-    TPM_LEFTALIGN, TPM_TOPALIGN, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY,
-    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_DPICHANGED, WM_GETFONT, WM_GETTEXT,
-    WM_GETTEXTLENGTH, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCCALCSIZE,
-    WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_PAINT, WM_PASTE, WM_SETFOCUS,
-    WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_SYSCHAR, WM_SYSCOMMAND, WM_UNDO, WNDCLASSEXW,
-    WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
+    SM_CXSIZEFRAME, SM_CYSIZEFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNORMAL, TPM_LEFTALIGN,
+    TPM_TOPALIGN, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT,
+    WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_DPICHANGED, WM_GETFONT, WM_GETTEXT, WM_GETTEXTLENGTH,
+    WM_KEYDOWN, WM_KEYUP, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCACTIVATE, WM_NCCALCSIZE, WM_NCDESTROY,
+    WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCPAINT,
+    WM_PAINT, WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_SYSCHAR, WM_SYSCOMMAND,
+    WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
+    WS_OVERLAPPEDWINDOW, WS_SYSMENU, WS_VISIBLE, WS_VSCROLL,
 };
 
 use crate::app::{confirm_modified_document, AppState};
@@ -113,6 +118,15 @@ struct WindowState {
     wheel_remainder: i32,
     /// The find bar (ADR-0011). Its fields keep the last search for the whole run, across tabs.
     find_bar: FindBar,
+    caption_hover: Option<CaptionButton>,
+    caption_pressed: Option<CaptionButton>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CaptionButton {
+    Minimize,
+    Maximize,
+    Close,
 }
 
 impl Drop for WindowState {
@@ -276,12 +290,13 @@ fn create_main_window(hinstance: HINSTANCE) -> Result<HWND, String> {
     // SAFETY: Class name and title are static null-terminated UTF-16 literals; the module
     // instance is valid for the process lifetime; parent and menu handles are intentionally
     // null for a top-level window. CreateWindowExW returns a new top-level HWND on success.
-    unsafe {
+    let style = WS_OVERLAPPEDWINDOW & !(WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU);
+    let hwnd = unsafe {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             WINDOW_CLASS_NAME,
             WINDOW_TITLE,
-            WS_OVERLAPPEDWINDOW,
+            style,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             WINDOW_WIDTH,
@@ -292,7 +307,21 @@ fn create_main_window(hinstance: HINSTANCE) -> Result<HWND, String> {
             None,
         )
     }
-    .map_err(|error| format!("failed to create main window: {error}"))
+    .map_err(|error| format!("failed to create main window: {error}"))?;
+    // SAFETY: `hwnd` is the newly created top-level window; the style change removes the
+    // native caption buttons so the application paints exactly one button set.
+    let _ = unsafe {
+        SetWindowPos(
+            hwnd,
+            HWND::default(),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        )
+    };
+    Ok(hwnd)
 }
 
 fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
@@ -353,6 +382,8 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
             zoom_fonts: ZoomFonts::new(),
             wheel_remainder: 0,
             find_bar,
+            caption_hover: None,
+            caption_pressed: None,
         }),
     )?;
     sync_recent_menu(hwnd);
@@ -594,6 +625,129 @@ fn maximized_caption_hit(
         1 => HTMAXBUTTON as isize,
         _ => HTCLOSE as isize,
     }))
+}
+
+fn caption_button_at(hwnd: HWND, point_x: i32, point_y: i32) -> Option<CaptionButton> {
+    let mut window = RECT::default();
+    // SAFETY: `hwnd` is the live top-level window and `window` is writable.
+    unsafe { GetWindowRect(hwnd, &mut window) }.ok()?;
+    let hit = maximized_caption_hit(
+        point_x,
+        point_y,
+        &window,
+        caption_buttons_width(hwnd),
+        dpi_scale(hwnd, top_bar::TAB_BAR_HEIGHT),
+    )?;
+    match hit.0 {
+        x if x == HTMINBUTTON as isize => Some(CaptionButton::Minimize),
+        x if x == HTMAXBUTTON as isize => Some(CaptionButton::Maximize),
+        x if x == HTCLOSE as isize => Some(CaptionButton::Close),
+        _ => None,
+    }
+}
+
+fn repaint_caption_buttons(hwnd: HWND) {
+    let mut bounds = RECT::default();
+    // SAFETY: `hwnd` is live and `bounds` is writable for DWM's synchronous query.
+    let bounds_ok = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CAPTION_BUTTON_BOUNDS,
+            &mut bounds as *mut RECT as *mut c_void,
+            size_of::<RECT>() as u32,
+        )
+    }
+    .is_ok();
+    let mut window = RECT::default();
+    // SAFETY: `hwnd` is the live top-level window and `window` is writable.
+    if unsafe { GetWindowRect(hwnd, &mut window) }.is_err() {
+        return;
+    }
+    if !bounds_ok || bounds.right <= bounds.left || bounds.bottom <= bounds.top {
+        let width = dpi_scale(hwnd, 138);
+        bounds = RECT {
+            left: window.right - width,
+            top: window.top,
+            right: window.right,
+            bottom: window.top + dpi_scale(hwnd, top_bar::TAB_BAR_HEIGHT),
+        };
+    }
+    // SAFETY: `hwnd` is live; the returned DC is released below exactly once.
+    let hdc = unsafe { GetWindowDC(hwnd) };
+    if hdc.is_invalid() {
+        return;
+    }
+    let left = bounds.left - window.left;
+    let top = bounds.top - window.top;
+    let width = ((bounds.right - bounds.left) / 3).max(1);
+    let height = (bounds.bottom - bounds.top).max(1);
+    let hovered = with_state(hwnd, |state| state.caption_hover).flatten();
+    let pressed = with_state(hwnd, |state| state.caption_pressed).flatten();
+    let old_brush = unsafe { SelectObject(hdc, GetStockObject(DC_BRUSH)) };
+    let old_pen = unsafe { SelectObject(hdc, GetStockObject(DC_PEN)) };
+    for (index, button) in [
+        CaptionButton::Minimize,
+        CaptionButton::Maximize,
+        CaptionButton::Close,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let rect = RECT {
+            left: left + index as i32 * width,
+            top,
+            right: left + (index as i32 + 1) * width,
+            bottom: top + height,
+        };
+        let color = if button == CaptionButton::Close && pressed == Some(button) {
+            theme::CLOSE_PRESSED_COLOR
+        } else if pressed == Some(button) {
+            theme::BUTTON_PRESSED_COLOR
+        } else if button == CaptionButton::Close && hovered == Some(button) {
+            theme::CLOSE_HOVER_COLOR
+        } else if hovered == Some(button) {
+            theme::HOVER_SURFACE_COLOR
+        } else {
+            theme::SURFACE_COLOR
+        };
+        // SAFETY: `hdc` contains shared stock brush/pen selected above; colors are per-DC.
+        unsafe {
+            let _ = SetDCBrushColor(hdc, color);
+            let _ = SetDCPenColor(hdc, color);
+            let _ = FillRect(hdc, &rect, HBRUSH(GetStockObject(DC_BRUSH).0));
+        }
+        let cx = (rect.left + rect.right) / 2;
+        let cy = (rect.top + rect.bottom) / 2;
+        // SAFETY: drawing uses the live window DC and shared stock pen; no GDI objects are
+        // allocated during painting.
+        unsafe {
+            let _ = SetDCPenColor(hdc, theme::TEXT_COLOR);
+            match button {
+                CaptionButton::Minimize => {
+                    let _ = MoveToEx(hdc, cx - 7, cy + 5, None);
+                    let _ = LineTo(hdc, cx + 7, cy + 5);
+                }
+                CaptionButton::Maximize => {
+                    let _ = MoveToEx(hdc, cx - 7, cy - 6, None);
+                    let _ = LineTo(hdc, cx + 7, cy - 6);
+                    let _ = LineTo(hdc, cx + 7, cy + 7);
+                    let _ = LineTo(hdc, cx - 7, cy + 7);
+                    let _ = LineTo(hdc, cx - 7, cy - 6);
+                }
+                CaptionButton::Close => {
+                    let _ = MoveToEx(hdc, cx - 6, cy - 6, None);
+                    let _ = LineTo(hdc, cx + 6, cy + 6);
+                    let _ = MoveToEx(hdc, cx + 6, cy - 6, None);
+                    let _ = LineTo(hdc, cx - 6, cy + 6);
+                }
+            }
+        }
+    }
+    unsafe {
+        SelectObject(hdc, old_brush);
+        SelectObject(hdc, old_pen);
+        let _ = ReleaseDC(hwnd, hdc);
+    }
 }
 
 /// Extend the DWM frame over the tab-bar height so the native caption buttons are rendered
@@ -2883,7 +3037,7 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
                     unsafe { IsZoomed(hwnd) }.as_bool()
                 )
             });
-            if unsafe { IsZoomed(hwnd) }.as_bool() {
+            {
                 let mut window = RECT::default();
                 // SAFETY: `hwnd` is the live top-level window and `window` is writable.
                 let _ = unsafe {
@@ -2906,6 +3060,125 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             }
             // SAFETY: `hwnd` is the live window receiving this message; the default procedure
             // classifies the remaining points (borders, caption, client area).
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        WM_NCPAINT | WM_NCACTIVATE => {
+            // SAFETY: forward the non-client repaint/activation message before drawing the
+            // application-owned buttons over the frame.
+            let result = unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+            repaint_caption_buttons(hwnd);
+            result
+        }
+        WM_NCMOUSEMOVE => {
+            if let Some(button) = caption_button_at(
+                hwnd,
+                (lparam.0 & 0xFFFF) as i16 as i32,
+                ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
+            ) {
+                let mut track = TRACKMOUSEEVENT {
+                    cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_NONCLIENT | TME_LEAVE,
+                    hwndTrack: hwnd,
+                    dwHoverTime: 0,
+                };
+                // SAFETY: `track` is initialized and `hwnd` is the live top-level window.
+                let _ = unsafe { TrackMouseEvent(&mut track) };
+                let changed = with_state(hwnd, |state| {
+                    if state.caption_hover != Some(button) {
+                        state.caption_hover = Some(button);
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .unwrap_or(false);
+                if changed {
+                    repaint_caption_buttons(hwnd);
+                }
+                return LRESULT(0);
+            }
+            let changed = with_state(hwnd, |state| {
+                let changed = state.caption_hover.is_some() || state.caption_pressed.is_some();
+                state.caption_hover = None;
+                state.caption_pressed = None;
+                changed
+            })
+            .unwrap_or(false);
+            if changed {
+                repaint_caption_buttons(hwnd);
+            }
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        WM_NCMOUSELEAVE => {
+            let changed = with_state(hwnd, |state| {
+                let changed = state.caption_hover.is_some() || state.caption_pressed.is_some();
+                state.caption_hover = None;
+                state.caption_pressed = None;
+                changed
+            })
+            .unwrap_or(false);
+            if changed {
+                repaint_caption_buttons(hwnd);
+            }
+            LRESULT(0)
+        }
+        WM_NCLBUTTONDOWN => {
+            if let Some(button) = caption_button_at(
+                hwnd,
+                (lparam.0 & 0xFFFF) as i16 as i32,
+                ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
+            ) {
+                let _ = with_state(hwnd, |state| state.caption_pressed = Some(button));
+                repaint_caption_buttons(hwnd);
+                return LRESULT(0);
+            }
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        WM_NCLBUTTONUP => {
+            if let Some(button) = caption_button_at(
+                hwnd,
+                (lparam.0 & 0xFFFF) as i16 as i32,
+                ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
+            ) {
+                let pressed = with_state(hwnd, |state| {
+                    let pressed = state.caption_pressed;
+                    state.caption_pressed = None;
+                    pressed
+                })
+                .flatten();
+                repaint_caption_buttons(hwnd);
+                if pressed == Some(button) {
+                    match button {
+                        CaptionButton::Minimize => {
+                            // SAFETY: `hwnd` is the live main window owned by this UI thread.
+                            let _ = unsafe { ShowWindow(hwnd, SW_MINIMIZE) };
+                        }
+                        CaptionButton::Maximize => {
+                            let command = if unsafe { IsZoomed(hwnd) }.as_bool() {
+                                SW_RESTORE
+                            } else {
+                                SW_MAXIMIZE
+                            };
+                            // SAFETY: `hwnd` is the live main window owned by this UI thread.
+                            let _ = unsafe { ShowWindow(hwnd, command) };
+                        }
+                        CaptionButton::Close => {
+                            // SAFETY: `hwnd` is live; WM_CLOSE preserves the existing save flow.
+                            let _ = unsafe { PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0)) };
+                        }
+                    }
+                }
+                return LRESULT(0);
+            }
+            let changed = with_state(hwnd, |state| {
+                let changed = state.caption_pressed.is_some();
+                state.caption_pressed = None;
+                changed
+            })
+            .unwrap_or(false);
+            if changed {
+                repaint_caption_buttons(hwnd);
+            }
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         WM_NCLBUTTONDOWN | WM_NCLBUTTONUP => {
