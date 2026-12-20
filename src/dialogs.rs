@@ -34,14 +34,11 @@ use crate::dialog_template::{
     build_dialog_template, dialog_user_data_offset, DialogItem, DialogSpec, ItemClass, DS_SETFONT,
 };
 use crate::font::EditorFont;
-use crate::settings::{self, Settings};
+use crate::i18n::{self, Text};
+use crate::settings::{self, Language, Settings};
 use crate::win32::to_wide_null;
 
 const APP_TITLE: PCWSTR = w!("JustNotes");
-const OPEN_TITLE: PCWSTR = w!("Open");
-const SAVE_TITLE: PCWSTR = w!("Save As");
-const ABOUT_TITLE: PCWSTR = w!("About JustNotes");
-const FILE_FILTER: PCWSTR = w!("Text documents (*.txt)\0*.txt\0All files (*.*)\0*.*\0");
 const DEFAULT_EXTENSION: PCWSTR = w!("txt");
 const DIALOG_FILE_BUFFER_LEN: usize = 32768;
 
@@ -117,28 +114,43 @@ pub fn show_error(owner: HWND, message: &str) {
 }
 
 /// Show the About dialog with application name and version.
-pub fn show_about(owner: HWND) {
+pub fn show_about(owner: HWND, language: Language) {
+    let title = i18n::text(language, Text::About).replace('&', "");
     let message = format!(
-        "JustNotes\nVersion {}\n\nA lightweight native Windows text editor.",
-        env!("CARGO_PKG_VERSION")
+        "JustNotes\nVersion {}\n\n{}",
+        env!("CARGO_PKG_VERSION"),
+        i18n::text(language, Text::AboutMessage)
     );
-    show_info(owner, ABOUT_TITLE, &message);
+    show_info(owner, &title, &message);
 }
 
-fn show_info(owner: HWND, caption: PCWSTR, message: &str) {
+fn show_info(owner: HWND, caption: &str, message: &str) {
     let text = to_wide_null(message);
+    let caption = to_wide_null(caption);
     let style = MESSAGEBOX_STYLE(MB_OK.0 | MB_ICONINFORMATION.0);
-    // SAFETY: `owner` is the live main window; `text` is a live null-terminated UTF-16 buffer
-    // and `caption` is a static literal. MessageBoxW does not retain either pointer. Failure to
-    // show an informational dialog is non-fatal and has no alternative reporting channel.
+    // SAFETY: owner is the live main window; both strings are live null-terminated UTF-16
+    // buffers. MessageBoxW does not retain either pointer.
     unsafe {
-        let _ = MessageBoxW(owner, PCWSTR(text.as_ptr()), caption, style);
+        let _ = MessageBoxW(
+            owner,
+            PCWSTR(text.as_ptr()),
+            PCWSTR(caption.as_ptr()),
+            style,
+        );
     }
+}
+/// Build the unsaved-changes prompt in the selected application language.
+fn save_changes_prompt(document_name: &str, language: Language) -> String {
+    format!(
+        "{} \"{document_name}\" {}",
+        i18n::text(language, Text::SaveChanges),
+        i18n::text(language, Text::SaveChangesBeforeContinue)
+    )
 }
 
 /// Ask whether unsaved changes should be saved, discarded, or kept.
-pub fn ask_save_changes(owner: HWND, document_name: &str) -> SaveChoice {
-    let message = format!("Save changes to \"{document_name}\" before continuing?");
+pub fn ask_save_changes(owner: HWND, document_name: &str, language: Language) -> SaveChoice {
+    let message = save_changes_prompt(document_name, language);
     let text = to_wide_null(&message);
     let style = MESSAGEBOX_STYLE(MB_YESNOCANCEL.0 | MB_ICONQUESTION.0);
     // SAFETY: `owner` is the live main window; `text` is a live null-terminated UTF-16 buffer
@@ -149,9 +161,11 @@ pub fn ask_save_changes(owner: HWND, document_name: &str) -> SaveChoice {
 
 /// Ask before normalizing mixed line breaks to `eol_label` on save. The default button is No.
 /// Returns `true` only when the user confirms.
-pub fn confirm_eol_normalization(owner: HWND, eol_label: &str) -> bool {
+pub fn confirm_eol_normalization(owner: HWND, eol_label: &str, language: Language) -> bool {
     let message = format!(
-        "This document has mixed line endings. Saving will convert all of them to {eol_label}. Continue?"
+        "{} {eol_label}. {}",
+        i18n::text(language, Text::ConfirmMixedLineEndings),
+        i18n::text(language, Text::Continue)
     );
     let text = to_wide_null(&message);
     let style = MESSAGEBOX_STYLE(MB_YESNO.0 | MB_ICONQUESTION.0 | MB_DEFBUTTON2.0);
@@ -176,18 +190,39 @@ fn save_choice_from_result(result: MESSAGEBOX_RESULT) -> SaveChoice {
     }
 }
 
-/// Show the native Open dialog; `Ok(None)` means the user cancelled.
-pub fn choose_open_file(owner: HWND) -> Result<Option<PathBuf>, String> {
-    choose_file(owner, false)
+/// Show the native Open dialog; Ok(None) means the user cancelled.
+pub fn choose_open_file(owner: HWND, language: Language) -> Result<Option<PathBuf>, String> {
+    choose_file(owner, false, language)
 }
 
-/// Show the native Save As dialog; `Ok(None)` means the user cancelled.
-pub fn choose_save_file(owner: HWND) -> Result<Option<PathBuf>, String> {
-    choose_file(owner, true)
+/// Show the native Save As dialog; Ok(None) means the user cancelled.
+pub fn choose_save_file(owner: HWND, language: Language) -> Result<Option<PathBuf>, String> {
+    choose_file(owner, true, language)
 }
 
-fn choose_file(owner: HWND, save: bool) -> Result<Option<PathBuf>, String> {
+fn file_dialog_title(save: bool, language: Language) -> String {
+    i18n::text(language, if save { Text::SaveAs } else { Text::Open })
+        .replace('&', "")
+        .trim_end_matches("...")
+        .to_string()
+}
+
+fn file_dialog_filter(language: Language) -> String {
+    format!(
+        "{}\0*.txt\0{}\0*.*\0",
+        i18n::text(language, Text::TextDocumentsFilter),
+        i18n::text(language, Text::AllFilesFilter)
+    )
+}
+
+fn choose_file(owner: HWND, save: bool, language: Language) -> Result<Option<PathBuf>, String> {
     let mut buffer = vec![0u16; DIALOG_FILE_BUFFER_LEN];
+    let filter = file_dialog_filter(language);
+    let filter_wide = filter
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect::<Vec<_>>();
+    let title = to_wide_null(&file_dialog_title(save, language));
     let flags = if save {
         OPEN_FILENAME_FLAGS(
             OFN_EXPLORER.0
@@ -208,11 +243,11 @@ fn choose_file(owner: HWND, save: bool) -> Result<Option<PathBuf>, String> {
     let mut dialog = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: owner,
-        lpstrFilter: FILE_FILTER,
+        lpstrFilter: PCWSTR(filter_wide.as_ptr()),
         nFilterIndex: 1,
         lpstrFile: PWSTR(buffer.as_mut_ptr()),
         nMaxFile: buffer.len() as u32,
-        lpstrTitle: if save { SAVE_TITLE } else { OPEN_TITLE },
+        lpstrTitle: PCWSTR(title.as_ptr()),
         Flags: flags,
         lpstrDefExt: if save {
             DEFAULT_EXTENSION
@@ -388,6 +423,17 @@ fn go_to_line_spec(total_lines: usize) -> DialogSpec {
                 title: "OK".to_string(),
             },
             DialogItem {
+                style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP | DLG_BS_DEFPUSHBUTTON,
+                ex_style: 0,
+                x: 80,
+                y: 44,
+                cx: 50,
+                cy: 14,
+                id: IDOK.0 as u16,
+                class: ItemClass::Button,
+                title: "OK".to_string(),
+            },
+            DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP,
                 ex_style: 0,
                 x: 134,
@@ -493,12 +539,13 @@ unsafe extern "system" fn line_prompt_proc(
 }
 
 const DLG_BS_AUTOCHECKBOX: u32 = 0x0003;
-const SETTINGS_TITLE: &str = "Settings";
 const SETTINGS_WRAP_ID: u16 = 100;
 const SETTINGS_ZOOM_ID: u16 = 101;
 const SETTINGS_FONT_BUTTON_ID: u16 = 102;
 const SETTINGS_FONT_PREVIEW_ID: u16 = 103;
 const SETTINGS_FONT_RESET_ID: u16 = 104;
+const SETTINGS_LANGUAGE_EN_ID: u16 = 105;
+const SETTINGS_LANGUAGE_ES_ID: u16 = 106;
 /// Longest zoom text the settings dialog reads, in UTF-16 units including the terminator.
 const SETTINGS_ZOOM_CAPACITY: usize = 16;
 
@@ -513,7 +560,7 @@ struct SettingsState {
 /// Show the modal Settings dialog, filled with `current`. Returns the values confirmed with OK, or
 /// `None` when cancelled or when the dialog cannot be shown (after reporting the failure).
 pub fn prompt_settings(owner: HWND, current: &Settings) -> Option<Settings> {
-    let words = build_dialog_template(&settings_spec());
+    let words = build_dialog_template(&settings_spec(current.language));
     let template = pack_template_words(&words);
     let mut state = SettingsState {
         initial: *current,
@@ -553,7 +600,8 @@ pub fn prompt_settings(owner: HWND, current: &Settings) -> Option<Settings> {
     state.result
 }
 
-fn settings_spec() -> DialogSpec {
+fn settings_spec(language: crate::settings::Language) -> DialogSpec {
+    let t = |key| i18n::text(language, key).to_string();
     let check_style = DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP | DLG_BS_AUTOCHECKBOX;
     DialogSpec {
         style: DLG_WS_POPUP
@@ -566,8 +614,8 @@ fn settings_spec() -> DialogSpec {
         x: 0,
         y: 0,
         cx: 250,
-        cy: 132,
-        title: SETTINGS_TITLE.to_string(),
+        cy: 164,
+        title: t(Text::SettingsTitle),
         font_size: 8,
         font_name: "MS Shell Dlg".to_string(),
         items: vec![
@@ -580,7 +628,7 @@ fn settings_spec() -> DialogSpec {
                 cy: 12,
                 id: SETTINGS_WRAP_ID,
                 class: ItemClass::Button,
-                title: "&Word wrap in new documents".to_string(),
+                title: t(Text::WordWrapNewDocuments),
             },
             DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE,
@@ -591,7 +639,7 @@ fn settings_spec() -> DialogSpec {
                 cy: 10,
                 id: u16::MAX,
                 class: ItemClass::Static,
-                title: "&Zoom in new documents (50 to 300 %):".to_string(),
+                title: t(Text::ZoomNewDocuments),
             },
             DialogItem {
                 style: DLG_WS_CHILD
@@ -617,7 +665,7 @@ fn settings_spec() -> DialogSpec {
                 cy: 10,
                 id: u16::MAX,
                 class: ItemClass::Static,
-                title: "Font for new documents:".to_string(),
+                title: t(Text::FontNewDocuments),
             },
             DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE,
@@ -628,7 +676,7 @@ fn settings_spec() -> DialogSpec {
                 cy: 12,
                 id: SETTINGS_FONT_PREVIEW_ID,
                 class: ItemClass::Static,
-                title: "System default".to_string(),
+                title: t(Text::SystemDefault),
             },
             DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP,
@@ -639,40 +687,73 @@ fn settings_spec() -> DialogSpec {
                 cy: 16,
                 id: SETTINGS_FONT_BUTTON_ID,
                 class: ItemClass::Button,
-                title: "Choose...".to_string(),
+                title: t(Text::ChooseFont),
+            },
+            DialogItem {
+                style: DLG_WS_CHILD | DLG_WS_VISIBLE,
+                ex_style: 0,
+                x: 8,
+                y: 104,
+                cx: 120,
+                cy: 10,
+                id: u16::MAX,
+                class: ItemClass::Static,
+                title: t(Text::ApplicationLanguage),
+            },
+            DialogItem {
+                style: check_style,
+                ex_style: 0,
+                x: 8,
+                y: 116,
+                cx: 70,
+                cy: 12,
+                id: SETTINGS_LANGUAGE_EN_ID,
+                class: ItemClass::Button,
+                title: "English".to_string(),
+            },
+            DialogItem {
+                style: check_style,
+                ex_style: 0,
+                x: 84,
+                y: 116,
+                cx: 70,
+                cy: 12,
+                id: SETTINGS_LANGUAGE_ES_ID,
+                class: ItemClass::Button,
+                title: "Español".to_string(),
             },
             DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP,
                 ex_style: 0,
                 x: 8,
-                y: 106,
+                y: 138,
                 cx: 72,
                 cy: 14,
                 id: SETTINGS_FONT_RESET_ID,
                 class: ItemClass::Button,
-                title: "System font".to_string(),
+                title: t(Text::SystemFont),
             },
             DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP | DLG_BS_DEFPUSHBUTTON,
                 ex_style: 0,
                 x: 140,
-                y: 106,
+                y: 138,
                 cx: 50,
                 cy: 14,
                 id: IDOK.0 as u16,
                 class: ItemClass::Button,
-                title: "OK".to_string(),
+                title: t(Text::Ok),
             },
             DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP,
                 ex_style: 0,
                 x: 194,
-                y: 106,
+                y: 138,
                 cx: 50,
                 cy: 14,
                 id: IDCANCEL.0 as u16,
                 class: ItemClass::Button,
-                title: "Cancel".to_string(),
+                title: t(Text::Cancel),
             },
         ],
     }
@@ -704,6 +785,16 @@ unsafe extern "system" fn settings_prompt_proc(
                     SETTINGS_ZOOM_ID,
                     &state.initial.default_zoom.percent().to_string(),
                 );
+                set_dialog_checked(
+                    hwnd,
+                    SETTINGS_LANGUAGE_EN_ID,
+                    state.initial.language == Language::English,
+                );
+                set_dialog_checked(
+                    hwnd,
+                    SETTINGS_LANGUAGE_ES_ID,
+                    state.initial.language == Language::Spanish,
+                );
                 set_font_preview(hwnd, state);
             }
             1
@@ -711,6 +802,16 @@ unsafe extern "system" fn settings_prompt_proc(
         WM_COMMAND => {
             // The control id is the low word of wParam; the notification code is the high word.
             let id = (wparam.0 & 0xFFFF) as i32;
+            if id == i32::from(SETTINGS_LANGUAGE_EN_ID) {
+                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_EN_ID, true);
+                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_ES_ID, false);
+                return 1;
+            }
+            if id == i32::from(SETTINGS_LANGUAGE_ES_ID) {
+                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_EN_ID, false);
+                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_ES_ID, true);
+                return 1;
+            }
             if id == i32::from(SETTINGS_FONT_RESET_ID) {
                 let raw = unsafe {
                     GetWindowLongPtrW(
@@ -746,6 +847,11 @@ unsafe extern "system" fn settings_prompt_proc(
                     return 1;
                 };
                 let wrap = is_dialog_checked(hwnd, SETTINGS_WRAP_ID);
+                let language = if is_dialog_checked(hwnd, SETTINGS_LANGUAGE_ES_ID) {
+                    Language::Spanish
+                } else {
+                    Language::English
+                };
                 // SAFETY: the user data holds the state pointer stored in WM_INITDIALOG.
                 let raw = unsafe {
                     GetWindowLongPtrW(
@@ -759,6 +865,7 @@ unsafe extern "system" fn settings_prompt_proc(
                         default_word_wrap: wrap,
                         default_zoom: zoom,
                         default_font: state.draft_font,
+                        language,
                     });
                 }
                 // SAFETY: `hwnd` is the running dialog; EndDialog only marks it to close.
@@ -851,9 +958,36 @@ fn is_dialog_checked(hwnd: HWND, id: u16) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{eol_confirmation_from_result, save_choice_from_result};
+    use super::{
+        eol_confirmation_from_result, file_dialog_filter, file_dialog_title, save_changes_prompt,
+        save_choice_from_result,
+    };
     use crate::app::SaveChoice;
+    use crate::settings::Language;
     use windows::Win32::UI::WindowsAndMessaging::{IDCANCEL, IDNO, IDYES, MESSAGEBOX_RESULT};
+
+    #[test]
+    fn file_dialog_titles_and_filters_follow_the_selected_language() {
+        assert_eq!(file_dialog_title(false, Language::Spanish), "Abrir");
+        assert_eq!(file_dialog_title(true, Language::Spanish), "Guardar como");
+        assert_eq!(
+            file_dialog_filter(Language::Spanish),
+            "Documentos de texto (*.txt)\0*.txt\0Todos los archivos (*.*)\0*.*\0"
+        );
+        assert_eq!(file_dialog_title(false, Language::English), "Open");
+        assert_eq!(file_dialog_title(true, Language::English), "Save As");
+    }
+    #[test]
+    fn save_changes_prompt_uses_the_selected_language_and_document_name() {
+        assert_eq!(
+            save_changes_prompt("Sin título", Language::Spanish),
+            "¿Guardar los cambios de \"Sin título\" antes de continuar?"
+        );
+        assert_eq!(
+            save_changes_prompt("notes.txt", Language::English),
+            "Save changes to \"notes.txt\" before continuing?"
+        );
+    }
 
     #[test]
     fn eol_confirmation_requires_an_explicit_yes() {

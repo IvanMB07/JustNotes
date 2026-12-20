@@ -3,7 +3,7 @@
 use std::ffi::c_void;
 use std::mem::size_of;
 
-use windows::core::Error;
+use windows::core::{w, Error, PCWSTR};
 use windows::Win32::Foundation::{BOOL, COLORREF, HWND};
 use windows::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE,
@@ -11,6 +11,7 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::Graphics::Gdi::{
     CreateSolidBrush, DeleteObject, SetBkColor, SetBkMode, SetTextColor, HBRUSH, HDC, OPAQUE,
 };
+use windows::Win32::UI::Controls::SetWindowTheme;
 
 /// Convert 8-bit RGB channels to a Win32 `COLORREF` (`0x00BBGGRR`).
 pub const fn colorref(r: u8, g: u8, b: u8) -> COLORREF {
@@ -19,7 +20,13 @@ pub const fn colorref(r: u8, g: u8, b: u8) -> COLORREF {
 
 /// Charcoal background (`#191B20`).
 pub const BACKGROUND_COLOR: COLORREF = colorref(0x19, 0x1B, 0x20);
-/// Orange accent (`#FF7B1D`), reserved for future interactive accents rather than body text.
+/// Raised surface used by the tab strip and secondary chrome (`#22252B`).
+pub const SURFACE_COLOR: COLORREF = colorref(0x22, 0x25, 0x2B);
+/// Subtle separators and inactive outlines (`#30343C`).
+pub const BORDER_COLOR: COLORREF = colorref(0x30, 0x34, 0x3C);
+/// Muted labels and secondary metadata (`#9298A3`).
+pub const MUTED_TEXT_COLOR: COLORREF = colorref(0x92, 0x98, 0xA3);
+/// Orange accent (`#FF7B1D`) for selected states and small highlights.
 pub const ACCENT_COLOR: COLORREF = colorref(0xFF, 0x7B, 0x1D);
 /// Soft white text (`#ECEEF2`).
 pub const TEXT_COLOR: COLORREF = colorref(0xEC, 0xEE, 0xF2);
@@ -73,6 +80,16 @@ pub fn color_edit_control(hdc: HDC) {
     }
 }
 
+/// Apply the Windows dark-mode visual style to a common control.
+///
+/// The control keeps its native Win32 implementation; this only selects the dark themed
+/// renderer supplied by the operating system. Older Windows builds may ignore the theme name.
+pub fn apply_dark_control(hwnd: HWND) {
+    // SAFETY: hwnd is a live child control on the UI thread. SetWindowTheme copies both
+    // null-terminated theme strings during the call and does not retain their pointers.
+    let _ = unsafe { SetWindowTheme(hwnd, w!("DarkMode_Explorer"), PCWSTR::null()) };
+}
+
 /// Request the native dark title bar on supported Windows versions.
 pub fn apply_dark_title_bar(hwnd: HWND) -> Result<(), Error> {
     set_immersive_dark_mode(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE).or_else(|_| {
@@ -99,12 +116,18 @@ fn set_immersive_dark_mode(hwnd: HWND, attribute: DWMWINDOWATTRIBUTE) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{colorref, ACCENT_COLOR, BACKGROUND_COLOR, TEXT_COLOR};
+    use super::{
+        colorref, ACCENT_COLOR, BACKGROUND_COLOR, BORDER_COLOR, MUTED_TEXT_COLOR, SURFACE_COLOR,
+        TEXT_COLOR,
+    };
     use windows::Win32::Foundation::COLORREF;
 
     #[test]
     fn palette_matches_agreed_colors() {
         assert_eq!(BACKGROUND_COLOR, COLORREF(0x201B19));
+        assert_eq!(SURFACE_COLOR, COLORREF(0x2B2522));
+        assert_eq!(BORDER_COLOR, COLORREF(0x3C3430));
+        assert_eq!(MUTED_TEXT_COLOR, COLORREF(0xA39892));
         assert_eq!(ACCENT_COLOR, COLORREF(0x1D7BFF));
         assert_eq!(TEXT_COLOR, COLORREF(0xF2EEEC));
     }

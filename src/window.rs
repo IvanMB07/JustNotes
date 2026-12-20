@@ -19,14 +19,14 @@ use windows::Win32::UI::Controls::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
+    CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, DrawMenuBar,
     GetClassLongPtrW, GetClientRect, GetMenu, GetMessageW, GetWindowLongPtrW, IsWindow,
     LoadCursorW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SendMessageW,
     SetMenu, SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateAcceleratorW,
     TranslateMessage, UnregisterClassW, BN_CLICKED, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT,
     EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_NOHIDESEL, ES_WANTRETURN,
-    GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HICON, HMENU, IDC_ARROW, MSG, SW_HIDE,
-    SW_SHOWNORMAL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT,
+    GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, IDC_ARROW, MSG, SW_HIDE, SW_SHOWNORMAL,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT,
     WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_GETTEXT, WM_GETTEXTLENGTH, WM_MOUSEWHEEL,
     WM_NCDESTROY, WM_NOTIFY, WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_UNDO,
     WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_TABSTOP,
@@ -42,6 +42,7 @@ use crate::find::{self, Direction};
 use crate::find_bar::{self, FindBar, SearchFields};
 use crate::find_bar_input::{self, BarButton, FieldKey};
 use crate::goto;
+use crate::icon;
 use crate::menu::{self, Accelerators, Command};
 use crate::recent::{self, RecentFiles};
 use crate::settings::{self, Settings};
@@ -54,8 +55,8 @@ use crate::zoom_fonts::ZoomFonts;
 
 const WINDOW_CLASS_NAME: PCWSTR = w!("JustNotesMainWindow");
 const WINDOW_TITLE: PCWSTR = w!("JustNotes");
-const WINDOW_WIDTH: i32 = 800;
-const WINDOW_HEIGHT: i32 = 600;
+const WINDOW_WIDTH: i32 = 960;
+const WINDOW_HEIGHT: i32 = 680;
 const EDIT_CONTROL_ID: usize = 100;
 const TAB_CONTROL_ID: usize = 101;
 const NEW_TAB_BUTTON_ID: usize = 102;
@@ -63,9 +64,9 @@ const NEW_TAB_BUTTON_ID: usize = 102;
 const MK_CONTROL_WPARAM: usize = 0x0008;
 /// Subclass identifier for the wheel handler installed on every EDIT control.
 const EDIT_SUBCLASS_ID: usize = 1;
-const TAB_HEIGHT: i32 = 28;
-const NEW_TAB_BUTTON_WIDTH: i32 = 32;
-const NEW_TAB_BUTTON_GAP: i32 = 4;
+const TAB_HEIGHT: i32 = 34;
+const NEW_TAB_BUTTON_WIDTH: i32 = 36;
+const NEW_TAB_BUTTON_GAP: i32 = 6;
 
 const EDIT_STYLE: u32 = WS_CHILD.0
     | WS_VSCROLL.0
@@ -111,6 +112,9 @@ pub fn run() -> Result<(), String> {
     let cursor = unsafe { LoadCursorW(None, IDC_ARROW) }
         .map_err(|error| format!("failed to load arrow cursor: {error}"))?;
 
+    // The icon is embedded in the executable and remains alive while the window class uses it.
+    let application_icon = icon::create()?;
+
     // Kept alive until after UnregisterClassW below; ThemeResources::drop deletes the brush.
     let theme = theme::ThemeResources::new()?;
 
@@ -121,12 +125,12 @@ pub fn run() -> Result<(), String> {
         cbClsExtra: 0,
         cbWndExtra: 0,
         hInstance: hinstance,
-        hIcon: HICON::default(),
+        hIcon: application_icon,
         hCursor: cursor,
         hbrBackground: theme.background_brush(),
         lpszMenuName: PCWSTR::null(),
         lpszClassName: WINDOW_CLASS_NAME,
-        hIconSm: HICON::default(),
+        hIconSm: application_icon,
     };
 
     // SAFETY: `window_class` is fully initialized and remains alive for the call; its WNDPROC,
@@ -135,6 +139,7 @@ pub fn run() -> Result<(), String> {
     if atom == 0 {
         // Called immediately after RegisterClassExW returned zero.
         let error = windows::core::Error::from_win32();
+        icon::destroy(application_icon);
         return Err(format!("failed to register window class: {error}"));
     }
 
@@ -144,6 +149,7 @@ pub fn run() -> Result<(), String> {
     // this class remain and the class can be safely unregistered.
     let unregister_result = unsafe { UnregisterClassW(WINDOW_CLASS_NAME, hinstance) }
         .map_err(|error| format!("failed to unregister window class: {error}"));
+    icon::destroy(application_icon);
 
     match (result, unregister_result) {
         (Err(error), Err(cleanup_error)) => Err(format!("{error}; additionally {cleanup_error}")),
@@ -273,8 +279,9 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
         .unwrap_or_default();
     let edit_hwnd = create_edit_control(hwnd, hinstance, settings.default_word_wrap)?;
     let new_tab_button_hwnd = create_new_tab_button(hwnd, hinstance)?;
-    let find_bar = find_bar::create(hwnd, hinstance)?;
+    let find_bar = find_bar::create(hwnd, hinstance, settings.language)?;
     let menu_bar = menu::create_menu_bar()?;
+    menu::apply_language(menu_bar, settings.language)?;
     // SAFETY: `hwnd` is the live main window and `menu_bar` is a valid owned menu handle.
     // On success the window owns the menu; on failure ownership remains with this function.
     if let Err(error) = unsafe { SetMenu(hwnd, menu_bar) } {
@@ -315,7 +322,11 @@ fn setup_window(hwnd: HWND, hinstance: HINSTANCE) -> Result<(), String> {
     )?;
     sync_recent_menu(hwnd);
 
-    insert_tab_item(hwnd, 0, "Untitled")?;
+    let initial_title = with_state(hwnd, |state| {
+        crate::i18n::text(state.settings.language, crate::i18n::Text::Untitled).to_string()
+    })
+    .ok_or_else(|| "window state is not initialized".to_string())?;
+    insert_tab_item(hwnd, 0, &initial_title)?;
     load_edit_text(hwnd, "")?;
     activate_document(hwnd, Some(doc_id), doc_id)?;
     apply_window_title(hwnd)?;
@@ -335,7 +346,7 @@ fn create_tab_control(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String
     // SAFETY: `parent` is the live main window; "SysTabControl32" and empty title are valid
     // Win32 class/title strings; the module instance is valid; TAB_CONTROL_ID identifies the
     // control and no creation data is needed.
-    unsafe {
+    let tab = unsafe {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             w!("SysTabControl32"),
@@ -351,7 +362,9 @@ fn create_tab_control(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, String
             None,
         )
     }
-    .map_err(|error| format!("failed to create native tab control: {error}"))
+    .map_err(|error| format!("failed to create native tab control: {error}"))?;
+    theme::apply_dark_control(tab);
+    Ok(tab)
 }
 
 fn create_edit_control(
@@ -423,7 +436,7 @@ fn create_new_tab_button(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, Str
     const BUTTON_STYLE: u32 = WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0;
     // SAFETY: `parent` is the live main window; "BUTTON" and "+" are static, null-terminated
     // UTF-16 literals; the module instance and unique child-control ID are valid.
-    unsafe {
+    let button = unsafe {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             w!("BUTTON"),
@@ -439,7 +452,9 @@ fn create_new_tab_button(parent: HWND, hinstance: HINSTANCE) -> Result<HWND, Str
             None,
         )
     }
-    .map_err(|error| format!("failed to create new-tab button: {error}"))
+    .map_err(|error| format!("failed to create new-tab button: {error}"))?;
+    theme::apply_dark_control(button);
+    Ok(button)
 }
 
 fn set_window_state(hwnd: HWND, state: Box<WindowState>) -> Result<(), String> {
@@ -566,11 +581,11 @@ fn new_tab_bar_layout(client_width: i32) -> (i32, i32, i32) {
     (tab_width, tab_width + gap, button_width)
 }
 
-fn tab_label(document: &crate::document::Document) -> String {
+fn tab_label(document: &crate::document::Document, language: settings::Language) -> String {
     format!(
         "{}{}",
         if document.is_modified() { "*" } else { "" },
-        document.title()
+        document.display_title(language)
     )
 }
 
@@ -640,7 +655,7 @@ fn refresh_tab_items(hwnd: HWND) {
             .app
             .documents()
             .iter()
-            .map(tab_label)
+            .map(|document| tab_label(document, state.settings.language))
             .collect::<Vec<_>>()
     })
     .unwrap_or_default();
@@ -735,8 +750,10 @@ fn background_brush(hwnd: HWND) -> HBRUSH {
 }
 
 fn apply_window_title(hwnd: HWND) -> Result<(), String> {
-    let title = with_state(hwnd, |state| state.app.window_title())
-        .ok_or_else(|| "window state is not initialized".to_string())?;
+    let title = with_state(hwnd, |state| {
+        state.app.window_title(state.settings.language)
+    })
+    .ok_or_else(|| "window state is not initialized".to_string())?;
     let wide = to_wide_null(&title);
     // SAFETY: `hwnd` is the live main window; `wide` is a live null-terminated UTF-16 buffer.
     // SetWindowTextW copies the title and does not retain the pointer.
@@ -859,10 +876,11 @@ fn edit_styles_are_exclusive(edit_styles: &[(HWND, isize)], active_edit: HWND) -
 }
 
 fn choose_file_path(hwnd: HWND, save: bool) -> Option<std::path::PathBuf> {
+    let language = with_state(hwnd, |state| state.settings.language).unwrap_or_default();
     let result = if save {
-        dialogs::choose_save_file(hwnd)
+        dialogs::choose_save_file(hwnd, language)
     } else {
-        dialogs::choose_open_file(hwnd)
+        dialogs::choose_open_file(hwnd, language)
     };
     match result {
         Ok(Some(path)) => Some(path),
@@ -936,7 +954,11 @@ fn save_document(hwnd: HWND, doc_id: crate::document::DocumentId, save_as: bool)
         return false;
     };
     if plan == crate::document::SavePlan::ConfirmNormalization
-        && !dialogs::confirm_eol_normalization(hwnd, crate::eol::label(eol_format))
+        && !dialogs::confirm_eol_normalization(
+            hwnd,
+            crate::eol::label(eol_format),
+            with_state(hwnd, |state| state.settings.language).unwrap_or_default(),
+        )
     {
         return false;
     }
@@ -1244,7 +1266,13 @@ fn add_document_tab(hwnd: HWND, hinstance: HINSTANCE, document: Document) -> boo
         }
         return false;
     };
-    let label = with_state(hwnd, |state| state.app.document(doc_id).map(tab_label)).flatten();
+    let label = with_state(hwnd, |state| {
+        state
+            .app
+            .document(doc_id)
+            .map(|document| tab_label(document, state.settings.language))
+    })
+    .flatten();
     let Some(label) = label else {
         if let Err(error) = destroy_unregistered_edit(edit)
             .and_then(|()| remove_destroyed_document(hwnd, doc_id, edit))
@@ -1451,13 +1479,14 @@ fn save_recent_files(state: &WindowState) {
 
 /// Rebuild the Open Recent submenu from the current history.
 fn sync_recent_menu(hwnd: HWND) {
-    let labels: Vec<String> = with_state(hwnd, |state| {
-        state
+    let (labels, language): (Vec<String>, settings::Language) = with_state(hwnd, |state| {
+        let labels = state
             .recent
             .paths()
             .iter()
             .map(|path| path.display().to_string())
-            .collect()
+            .collect();
+        (labels, state.settings.language)
     })
     .unwrap_or_default();
     // SAFETY: `hwnd` is the live main window. GetMenu takes no pointers and returns the menu bar
@@ -1466,9 +1495,10 @@ fn sync_recent_menu(hwnd: HWND) {
     if menu_bar.0.is_null() {
         return;
     }
-    if let Err(error) = menu::refresh_recent_menu(menu_bar, &labels) {
+    if let Err(error) = menu::refresh_recent_menu(menu_bar, &labels, language) {
         dialogs::show_error(hwnd, &error);
     }
+    let _ = unsafe { DrawMenuBar(hwnd) };
 }
 
 fn send_to_edit(hwnd: HWND, message: u32) {
@@ -2111,7 +2141,7 @@ fn rebuild_native_tabs(hwnd: HWND) -> Result<(), String> {
             .app
             .documents()
             .iter()
-            .map(tab_label)
+            .map(|document| tab_label(document, state.settings.language))
             .collect::<Vec<_>>();
         let active_index = state.app.active_id().and_then(|active_id| {
             state
@@ -2156,7 +2186,11 @@ fn restore_document_after_close_failure(
     active_id: Option<crate::document::DocumentId>,
 ) -> Result<(), String> {
     let restore = match with_state(hwnd, |state| {
-        state.app.documents().get(index).map(tab_label)
+        state
+            .app
+            .documents()
+            .get(index)
+            .map(|document| tab_label(document, state.settings.language))
     })
     .flatten()
     {
@@ -2175,18 +2209,21 @@ fn restore_document_after_close_failure(
 }
 
 fn close_document_by_id(hwnd: HWND, doc_id: crate::document::DocumentId) {
-    let Some((modified, title)) = with_state(hwnd, |state| {
-        state
-            .app
-            .document(doc_id)
-            .map(|document| (document.is_modified(), document.title()))
+    let Some((modified, title, language)) = with_state(hwnd, |state| {
+        state.app.document(doc_id).map(|document| {
+            (
+                document.is_modified(),
+                document.display_title(state.settings.language),
+                state.settings.language,
+            )
+        })
     })
     .flatten() else {
         return;
     };
     if !confirm_modified_document(
         modified,
-        || dialogs::ask_save_changes(hwnd, &title),
+        || dialogs::ask_save_changes(hwnd, &title, language),
         || save_document(hwnd, doc_id, false),
     ) {
         return;
@@ -2376,18 +2413,29 @@ fn open_settings(hwnd: HWND) {
     if updated == current {
         return;
     }
-    let Some(path) = with_state(hwnd, |state| {
+    let Some((path, find_bar)) = with_state(hwnd, |state| {
         state.settings = updated;
-        state.settings_path.clone()
-    })
-    .flatten() else {
+        (state.settings_path.clone(), state.find_bar)
+    }) else {
         return;
     };
-    if let Err(error) = settings::save(&path, &updated) {
-        dialogs::show_error(
-            hwnd,
-            &format!("The new defaults apply to this session, but could not be saved: {error}"),
-        );
+    find_bar.set_language(updated.language);
+    refresh_tab_items(hwnd);
+    refresh_title(hwnd);
+    let menu_bar = unsafe { GetMenu(hwnd) };
+    if !menu_bar.0.is_null() {
+        if let Err(error) = menu::apply_language(menu_bar, updated.language) {
+            dialogs::show_error(hwnd, &error);
+        }
+        let _ = unsafe { DrawMenuBar(hwnd) };
+    }
+    if let Some(path) = path {
+        if let Err(error) = settings::save(&path, &updated) {
+            dialogs::show_error(
+                hwnd,
+                &format!("The new defaults apply to this session, but could not be saved: {error}"),
+            );
+        }
     }
 }
 
@@ -2468,7 +2516,10 @@ fn handle_command(hwnd: HWND, command: Command) {
         Command::FindNext => repeat_find(hwnd, Direction::Forward),
         Command::FindPrevious => repeat_find(hwnd, Direction::Backward),
         Command::ClearRecentFiles => clear_recent_files(hwnd),
-        Command::About => dialogs::show_about(hwnd),
+        Command::About => {
+            let language = with_state(hwnd, |state| state.settings.language).unwrap_or_default();
+            dialogs::show_about(hwnd, language);
+        }
     }
 }
 
@@ -2614,14 +2665,26 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             .unwrap_or_default();
             let mut can_close = true;
             for doc_id in modified_ids {
-                let title = with_state(hwnd, |state| {
-                    state.app.document(doc_id).map(|document| document.title())
+                let (title, language) = with_state(hwnd, |state| {
+                    state.app.document(doc_id).map(|document| {
+                        (
+                            document.display_title(state.settings.language),
+                            state.settings.language,
+                        )
+                    })
                 })
                 .flatten()
-                .unwrap_or_else(|| "Untitled".to_string());
+                .unwrap_or_else(|| {
+                    let language =
+                        with_state(hwnd, |state| state.settings.language).unwrap_or_default();
+                    (
+                        crate::i18n::text(language, crate::i18n::Text::Untitled).to_string(),
+                        language,
+                    )
+                });
                 if !confirm_modified_document(
                     true,
-                    || dialogs::ask_save_changes(hwnd, &title),
+                    || dialogs::ask_save_changes(hwnd, &title, language),
                     || save_document(hwnd, doc_id, false),
                 ) {
                     can_close = false;
@@ -2760,8 +2823,8 @@ mod tests {
 
     #[test]
     fn new_tab_bar_layout_reserves_button_space_at_right_edge() {
-        assert_eq!(new_tab_bar_layout(800), (764, 768, 32));
-        assert_eq!(new_tab_bar_layout(34), (0, 2, 32));
+        assert_eq!(new_tab_bar_layout(800), (758, 764, 36));
+        assert_eq!(new_tab_bar_layout(34), (0, 0, 34));
         assert_eq!(new_tab_bar_layout(20), (0, 0, 20));
         assert_eq!(new_tab_bar_layout(0), (0, 0, 0));
     }

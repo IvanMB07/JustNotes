@@ -4,6 +4,8 @@ use std::num::NonZeroU64;
 use std::path::PathBuf;
 
 use crate::font::EditorFont;
+use crate::i18n::{self, Text};
+use crate::settings::Language;
 use crate::zoom::ZoomLevel;
 
 /// Stable, opaque identifier for a document registered in `AppState`.
@@ -187,9 +189,20 @@ impl Document {
     }
 
     /// Get the window title for this document, including its modified marker.
-    pub fn window_title(&self) -> String {
+    pub fn window_title(&self, language: Language) -> String {
         let marker = if self.modified { "*" } else { "" };
-        format!("{marker}{} - JustNotes", self.title())
+        format!("{marker}{} - JustNotes", self.display_title(language))
+    }
+
+    /// Get the document name for user-facing UI, localized when the document has no path.
+    pub fn display_title(&self, language: Language) -> String {
+        match &self.path {
+            Some(path) => path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| i18n::text(language, Text::Untitled).to_string()),
+            None => i18n::text(language, Text::Untitled).to_string(),
+        }
     }
 
     /// Get the document's file path
@@ -479,19 +492,33 @@ mod tests {
     #[test]
     fn window_title_reflects_name_and_modified_state() {
         let mut doc = Document::new();
-        assert_eq!(doc.window_title(), "Untitled - JustNotes");
+        assert_eq!(doc.window_title(Language::English), "Untitled - JustNotes");
+        assert_eq!(
+            doc.window_title(Language::Spanish),
+            "Sin título - JustNotes"
+        );
 
         doc.set_modified(true);
-        assert_eq!(doc.window_title(), "*Untitled - JustNotes");
+        assert_eq!(doc.window_title(Language::English), "*Untitled - JustNotes");
+        assert_eq!(
+            doc.window_title(Language::Spanish),
+            "*Sin título - JustNotes"
+        );
 
         let mut loaded = Document::from_loaded(
             PathBuf::from(r"C:\docs\document.txt"),
             String::new(),
             Encoding::Utf8,
         );
-        assert_eq!(loaded.window_title(), "document.txt - JustNotes");
+        assert_eq!(
+            loaded.window_title(Language::English),
+            "document.txt - JustNotes"
+        );
         loaded.set_modified(true);
-        assert_eq!(loaded.window_title(), "*document.txt - JustNotes");
+        assert_eq!(
+            loaded.window_title(Language::English),
+            "*document.txt - JustNotes"
+        );
     }
 
     #[test]
