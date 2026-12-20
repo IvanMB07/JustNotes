@@ -25,11 +25,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetMenu, SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateAcceleratorW,
     TranslateMessage, UnregisterClassW, BN_CLICKED, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT,
     EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_LEFT, ES_MULTILINE, ES_NOHIDESEL, ES_WANTRETURN,
-    GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, IDC_ARROW, MSG, SW_HIDE, SW_SHOWNORMAL,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT,
-    WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_GETTEXT, WM_GETTEXTLENGTH, WM_MOUSEWHEEL,
-    WM_KEYUP, WM_LBUTTONUP, WM_NCDESTROY, WM_NOTIFY, WM_PASTE, WM_SETFOCUS, WM_SETFONT,
-    WM_SETTEXT, WM_SIZE, WM_UNDO, SS_RIGHT,
+    GCLP_HBRBACKGROUND, GWLP_USERDATA, GWL_STYLE, HMENU, IDC_ARROW, MSG, SS_RIGHT, SW_HIDE,
+    SW_SHOWNORMAL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT,
+    WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_GETTEXT, WM_GETTEXTLENGTH, WM_KEYUP, WM_LBUTTONUP,
+    WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY, WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WM_SIZE,
+    WM_UNDO,
     WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_TABSTOP,
     WS_VISIBLE, WS_VSCROLL,
 };
@@ -845,7 +845,10 @@ fn refresh_status_bar(hwnd: HWND) {
     let mut eol_label = crate::eol::label(eol).to_string();
     if mixed {
         eol_label.push_str(" (");
-        eol_label.push_str(crate::i18n::text(language, crate::i18n::Text::MixedLineEndings));
+        eol_label.push_str(crate::i18n::text(
+            language,
+            crate::i18n::Text::MixedLineEndings,
+        ));
         eol_label.push(')');
     }
     let text = format!(
@@ -2712,8 +2715,8 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             let brush = background_brush(hwnd);
             if !brush.is_invalid() {
                 let control = HWND(lparam.0 as *mut c_void);
-                let is_status_bar = with_state(hwnd, |state| state.status_bar_hwnd == control)
-                    .unwrap_or(false);
+                let is_status_bar =
+                    with_state(hwnd, |state| state.status_bar_hwnd == control).unwrap_or(false);
                 if is_status_bar {
                     theme::color_status_control(HDC(wparam.0 as *mut c_void));
                 } else {
