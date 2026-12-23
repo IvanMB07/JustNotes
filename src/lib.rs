@@ -1,6 +1,7 @@
 //! JustNotes core library
 
 pub mod app;
+pub mod association;
 pub mod clock;
 pub mod dialog_template;
 pub mod dialogs;

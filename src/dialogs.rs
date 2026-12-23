@@ -166,7 +166,7 @@ pub fn show_about(owner: HWND, language: Language) {
     show_info(owner, &title, &message, language);
 }
 
-fn show_info(owner: HWND, caption: &str, message: &str, language: Language) {
+pub fn show_info(owner: HWND, caption: &str, message: &str, language: Language) {
     let _ = show_message_dialog(
         owner,
         caption,

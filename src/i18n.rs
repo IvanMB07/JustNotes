@@ -18,6 +18,7 @@ pub enum Text {
     SaveAs,
     CloseTab,
     Settings,
+    SetDefaultApp,
     Exit,
     Undo,
     Redo,
@@ -63,6 +64,7 @@ pub enum Text {
     ApplicationLanguage,
     SystemFont,
     AboutMessage,
+    DefaultAppRegistered,
     SaveChanges,
     SaveChangesBeforeContinue,
     ConfirmMixedLineEndings,
@@ -106,6 +108,10 @@ pub const fn text(language: Language, key: Text) -> &'static str {
         (Language::Spanish, Text::CloseTab) => "&Cerrar pestaña",
         (Language::English, Text::Settings) => "&Settings...",
         (Language::Spanish, Text::Settings) => "&Configuración...",
+        (Language::English, Text::SetDefaultApp) => "Set as &Default App for .txt...",
+        (Language::Spanish, Text::SetDefaultApp) => {
+            "Establecer como aplicación &predeterminada para .txt..."
+        }
         (Language::English, Text::Exit) => "E&xit",
         (Language::Spanish, Text::Exit) => "&Salir",
         (Language::English, Text::Undo) => "&Undo",
@@ -196,6 +202,12 @@ pub const fn text(language: Language, key: Text) -> &'static str {
         (Language::Spanish, Text::SystemFont) => "Fuente del sistema",
         (Language::English, Text::AboutMessage) => "A lightweight native Windows text editor.",
         (Language::Spanish, Text::AboutMessage) => "Un editor de texto nativo de Windows, ligero.",
+        (Language::English, Text::DefaultAppRegistered) => {
+            "JustNotes is now registered for .txt files. In the Windows Settings page that opens, select JustNotes as the default for .txt."
+        }
+        (Language::Spanish, Text::DefaultAppRegistered) => {
+            "JustNotes ya está registrado para archivos .txt. En la página de Configuración de Windows que se abre, selecciona JustNotes como predeterminado para .txt."
+        }
         (Language::English, Text::SaveChanges) => "Save changes to",
         (Language::Spanish, Text::SaveChanges) => "¿Guardar los cambios de",
         (Language::English, Text::SaveChangesBeforeContinue) => "before continuing?",
@@ -274,6 +286,7 @@ mod tests {
             Text::SaveAs,
             Text::CloseTab,
             Text::Settings,
+            Text::SetDefaultApp,
             Text::Exit,
             Text::Undo,
             Text::Redo,
@@ -319,6 +332,7 @@ mod tests {
             Text::ApplicationLanguage,
             Text::SystemFont,
             Text::AboutMessage,
+            Text::DefaultAppRegistered,
             Text::SaveChanges,
             Text::SaveChangesBeforeContinue,
             Text::ConfirmMixedLineEndings,

@@ -51,11 +51,12 @@ pub enum Command {
     Settings,
     ChangeFont,
     ResetFont,
+    SetDefaultApp,
 }
 
 impl Command {
     /// All commands in stable order.
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 30] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -85,6 +86,7 @@ impl Command {
         Self::Settings,
         Self::ChangeFont,
         Self::ResetFont,
+        Self::SetDefaultApp,
     ];
 
     /// Win32 menu/accelerator identifier for this command.
@@ -119,6 +121,7 @@ impl Command {
             Self::Settings => 1027,
             Self::ChangeFont => 1028,
             Self::ResetFont => 1029,
+            Self::SetDefaultApp => 1030,
         }
     }
 
@@ -149,6 +152,10 @@ const FILE_ITEMS: &[MenuItem] = &[
     MenuItem::Command(Command::SaveAs, w!("Save &As...\tCtrl+Shift+S")),
     MenuItem::Command(Command::CloseTab, w!("&Close Tab\tCtrl+W")),
     MenuItem::Command(Command::Settings, w!("&Settings...")),
+    MenuItem::Command(
+        Command::SetDefaultApp,
+        w!("Set as &Default App for .txt..."),
+    ),
     MenuItem::Command(Command::About, w!("&About JustNotes")),
     MenuItem::Separator,
     MenuItem::Command(Command::Exit, w!("E&xit")),
@@ -544,6 +551,7 @@ pub fn apply_language(menu_bar: HMENU, language: Language) -> Result<(), String>
         (file, Command::SaveAs, Text::SaveAs),
         (file, Command::CloseTab, Text::CloseTab),
         (file, Command::Settings, Text::Settings),
+        (file, Command::SetDefaultApp, Text::SetDefaultApp),
         (file, Command::About, Text::About),
         (file, Command::Exit, Text::Exit),
         (edit, Command::Undo, Text::Undo),

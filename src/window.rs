@@ -44,6 +44,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::app::{confirm_modified_document, AppState};
+use crate::association;
 use crate::clock;
 use crate::dialogs;
 use crate::document::Document;
@@ -129,6 +130,9 @@ impl Drop for WindowState {
 
 /// Run the native JustNotes application until the main window closes.
 pub fn run(initial_file: Option<PathBuf>) -> Result<(), String> {
+    if let Err(error) = association::set_app_user_model_id() {
+        crate::trace::log(|| format!("AppUserModelID not set: {error}"));
+    }
     // SAFETY: A null module name requests the handle of the current executable module; the
     // returned HMODULE remains valid for the process lifetime and is not owned by the caller.
     let hinstance: HINSTANCE = unsafe { GetModuleHandleW(None) }
@@ -2688,6 +2692,35 @@ fn open_settings(hwnd: HWND) {
     }
 }
 
+/// Register JustNotes as a per-user `.txt` handler, then open the Windows Default Apps page.
+/// Windows protects `.txt` defaults, so the user makes the final selection in Settings.
+fn set_default_app_for_txt(hwnd: HWND) {
+    let exe = match std::env::current_exe() {
+        Ok(path) => path,
+        Err(error) => {
+            dialogs::show_error(
+                hwnd,
+                &format!("Could not locate the JustNotes executable: {error}"),
+            );
+            return;
+        }
+    };
+    if let Err(error) = association::register_txt(&exe) {
+        dialogs::show_error(hwnd, &error);
+        return;
+    }
+    let language = with_state(hwnd, |state| state.settings.language).unwrap_or_default();
+    dialogs::show_info(
+        hwnd,
+        "JustNotes",
+        crate::i18n::text(language, crate::i18n::Text::DefaultAppRegistered),
+        language,
+    );
+    if let Err(error) = association::open_default_apps_settings() {
+        dialogs::show_error(hwnd, &error);
+    }
+}
+
 /// Change only the active document's font profile; the saved defaults for future tabs
 /// remain untouched.
 fn change_active_font(hwnd: HWND) {
@@ -2727,6 +2760,7 @@ fn handle_command(hwnd: HWND, command: Command) {
     match command {
         Command::New => new_document(hwnd),
         Command::Settings => open_settings(hwnd),
+        Command::SetDefaultApp => set_default_app_for_txt(hwnd),
         Command::ChangeFont => change_active_font(hwnd),
         Command::ResetFont => reset_active_font(hwnd),
         Command::Open => open_document(hwnd),
