@@ -134,13 +134,18 @@ unsafe extern "system" fn font_dialog_hook(
 
 /// Show a blocking error message.
 pub fn show_error(owner: HWND, message: &str) {
+    show_error_in(owner, message, Language::English);
+}
+
+/// Show a blocking error message with the button label in `language`.
+pub fn show_error_in(owner: HWND, message: &str, language: Language) {
     if show_message_dialog(
         owner,
         "JustNotes",
         message,
         MessageButtons::Ok,
         MessageButton::Ok,
-        Language::English,
+        language,
     )
     .is_some()
     {
@@ -1042,7 +1047,6 @@ const DLG_ES_AUTOHSCROLL: u32 = 0x0080;
 const GO_TO_LINE_EDIT_ID: u16 = 100;
 /// Enough for any realistic line number; longer input is cut and then rejected as out of range.
 const GO_TO_LINE_TEXT_CAPACITY: usize = 64;
-const GO_TO_LINE_TITLE: &str = "Go to Line";
 
 /// Shared between the caller and the dialog procedure for one modal prompt.
 struct LinePromptState {
@@ -1054,22 +1058,30 @@ struct LinePromptState {
 
 /// Ask whether to remove a Recent Files entry whose file can no longer be found.
 /// Returns `true` only for Yes.
-pub fn confirm_remove_recent(owner: HWND, path: &str) -> bool {
-    let message = format!("\"{path}\" could not be found.\n\nRemove it from Recent Files?");
+pub fn confirm_remove_recent(owner: HWND, path: &str, language: Language) -> bool {
+    let message = format!(
+        "\"{path}\" {}",
+        i18n::text(language, Text::RemoveRecentFile)
+    );
     show_message_dialog(
         owner,
         "JustNotes",
         &message,
         MessageButtons::YesNo,
         MessageButton::Yes,
-        Language::English,
+        language,
     ) == Some(MessageButton::Yes)
 }
 
 /// Show the modal Go to Line prompt. Returns the confirmed text, or `None` when cancelled or
 /// when the dialog cannot be shown (after reporting the failure).
-pub fn prompt_line_number(owner: HWND, total_lines: usize, initial: &str) -> Option<String> {
-    let words = build_dialog_template(&go_to_line_spec(total_lines));
+pub fn prompt_line_number(
+    owner: HWND,
+    total_lines: usize,
+    initial: &str,
+    language: Language,
+) -> Option<String> {
+    let words = build_dialog_template(&go_to_line_spec(total_lines, language));
     let template = pack_template_words(&words);
     let mut state = LinePromptState {
         initial: to_wide_null(initial),
@@ -1107,7 +1119,7 @@ pub fn prompt_line_number(owner: HWND, total_lines: usize, initial: &str) -> Opt
     state.result
 }
 
-fn go_to_line_spec(total_lines: usize) -> DialogSpec {
+fn go_to_line_spec(total_lines: usize, language: Language) -> DialogSpec {
     let edit_style = DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_BORDER | DLG_WS_TABSTOP;
     DialogSpec {
         style: DLG_WS_POPUP
@@ -1121,7 +1133,7 @@ fn go_to_line_spec(total_lines: usize) -> DialogSpec {
         y: 0,
         cx: 190,
         cy: 62,
-        title: GO_TO_LINE_TITLE.to_string(),
+        title: i18n::text(language, Text::GoToLineTitle).replace('&', ""),
         font_size: DLG_FONT_SIZE,
         font_name: DLG_FONT_NAME.to_string(),
         items: vec![
@@ -1134,7 +1146,10 @@ fn go_to_line_spec(total_lines: usize) -> DialogSpec {
                 cy: 10,
                 id: u16::MAX,
                 class: ItemClass::Static,
-                title: format!("Line number (1 to {total_lines}):"),
+                title: format!(
+                    "{} (1 – {total_lines}):",
+                    i18n::text(language, Text::GoToLinePrompt)
+                ),
             },
             DialogItem {
                 style: edit_style | DLG_ES_AUTOHSCROLL,
@@ -1156,7 +1171,7 @@ fn go_to_line_spec(total_lines: usize) -> DialogSpec {
                 cy: 14,
                 id: IDOK.0 as u16,
                 class: ItemClass::Button,
-                title: "OK".to_string(),
+                title: i18n::text(language, Text::Ok).to_string(),
             },
             DialogItem {
                 style: DLG_WS_CHILD | DLG_WS_VISIBLE | DLG_WS_TABSTOP | DLG_BS_OWNERDRAW,
@@ -1167,7 +1182,7 @@ fn go_to_line_spec(total_lines: usize) -> DialogSpec {
                 cy: 14,
                 id: IDCANCEL.0 as u16,
                 class: ItemClass::Button,
-                title: "Cancel".to_string(),
+                title: i18n::text(language, Text::Cancel).to_string(),
             },
         ],
     }
@@ -1638,7 +1653,8 @@ unsafe extern "system" fn settings_prompt_proc(
             if id == IDOK.0 {
                 let zoom_text = read_dialog_text(hwnd, SETTINGS_ZOOM_ID);
                 let Some(zoom) = settings::parse_zoom(&zoom_text) else {
-                    show_error(hwnd, "Enter a zoom from 50 to 300 percent.");
+                    let language = dialog_language(hwnd);
+                    show_error_in(hwnd, i18n::text(language, Text::InvalidZoom), language);
                     return 1;
                 };
                 // SAFETY: the user data holds the state pointer stored in WM_INITDIALOG.
@@ -1673,9 +1689,22 @@ unsafe extern "system" fn settings_prompt_proc(
     }
 }
 
+/// Language currently chosen in the open Settings dialog (English if its state is missing).
+fn dialog_language(hwnd: HWND) -> Language {
+    // SAFETY: the user data holds the state pointer stored in WM_INITDIALOG, or null.
+    let raw = unsafe {
+        GetWindowLongPtrW(
+            hwnd,
+            WINDOW_LONG_PTR_INDEX(dialog_user_data_offset() as i32),
+        )
+    } as *const SettingsState;
+    // SAFETY: a non-null pointer refers to the live state of this modal call.
+    unsafe { raw.as_ref() }.map_or(Language::English, |state| state.draft_language)
+}
+
 fn set_font_preview(hwnd: HWND, state: &mut SettingsState) {
     let text = state.draft_font.map_or_else(
-        || "System default".to_string(),
+        || i18n::text(state.draft_language, Text::SystemDefault).to_string(),
         |font| format!("{} — {} pt", font.family(), font.size_pt()),
     );
     set_dialog_text(hwnd, SETTINGS_FONT_PREVIEW_ID, &text);

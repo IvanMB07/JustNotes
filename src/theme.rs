@@ -31,6 +31,8 @@ pub const HOVER_SURFACE_COLOR: COLORREF = colorref(0x36, 0x3A, 0x44);
 pub const BORDER_COLOR: COLORREF = colorref(0x30, 0x34, 0x3C);
 /// Muted labels and secondary metadata (`#9298A3`).
 pub const MUTED_TEXT_COLOR: COLORREF = colorref(0x92, 0x98, 0xA3);
+/// Slightly brighter muted gray for inactive tab titles (`#A7ADB8`), so they stay legible.
+pub const TAB_INACTIVE_TEXT_COLOR: COLORREF = colorref(0xA7, 0xAD, 0xB8);
 /// Secondary light gray text for menu bar items (`#C8CDD6`).
 pub const MENU_TEXT_COLOR: COLORREF = colorref(0xC8, 0xCD, 0xD6);
 /// Orange accent (`#FF7B1D`) for selected states and small highlights.

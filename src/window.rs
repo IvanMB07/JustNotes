@@ -19,7 +19,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::{
     ShowScrollBar, EM_EMPTYUNDOBUFFER, EM_GETLINECOUNT, EM_GETMODIFY, EM_GETRECT, EM_GETSEL,
-    EM_REPLACESEL, EM_SCROLLCARET, EM_SETMODIFY, EM_SETSEL,
+    EM_REPLACESEL, EM_SCROLLCARET, EM_SETMARGINS, EM_SETMODIFY, EM_SETSEL,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
@@ -60,6 +60,7 @@ use crate::settings::{self, Settings};
 use crate::tabs::TabsState;
 use crate::theme;
 use crate::top_bar;
+use crate::ui_font::UiFont;
 use crate::win32::to_wide_null;
 use crate::wrap;
 use crate::zoom::{ZoomLevel, WHEEL_DELTA};
@@ -116,6 +117,9 @@ struct WindowState {
     wheel_remainder: i32,
     /// The find bar (ADR-0011). Its fields keep the last search for the whole run, across tabs.
     find_bar: FindBar,
+    /// Segoe UI for the status bar and find bar, which Windows would otherwise draw in its
+    /// default dialog font.
+    ui_font: UiFont,
 }
 
 impl Drop for WindowState {
@@ -441,6 +445,7 @@ fn setup_window(
             zoom_fonts: ZoomFonts::new(),
             wheel_remainder: 0,
             find_bar,
+            ui_font: UiFont::new(),
         }),
     )?;
     sync_recent_menu(hwnd);
@@ -504,6 +509,7 @@ fn create_edit_control(
     .map_err(|error| format!("failed to create EDIT control: {error}"))?;
     // Native dark scrollbars and edit chrome for the control itself.
     theme::apply_dark_control(edit);
+    set_editor_margins(parent, edit);
     // SAFETY: `edit` is a live child on this UI thread, `edit_subclass_proc` has the
     // SUBCLASSPROC signature, and the reference data is only read while the control lives.
     if !unsafe {
@@ -521,6 +527,40 @@ fn create_edit_control(
         return Err("failed to install mouse wheel handler on EDIT control".to_string());
     }
     Ok(edit)
+}
+
+/// Logical horizontal padding between the window edge and the text, at 96 DPI.
+const EDITOR_SIDE_MARGIN: i32 = 14;
+
+/// Give the text some air on both sides instead of touching the window edge.
+fn set_editor_margins(parent: HWND, edit: HWND) {
+    let margin = dpi_scale(parent, EDITOR_SIDE_MARGIN) as isize;
+    // SAFETY: `edit` is a live EDIT control. EM_SETMARGINS takes the flags in wParam and the
+    // left margin in the low word and the right margin in the high word of lParam; no pointers.
+    let _ = unsafe {
+        SendMessageW(
+            edit,
+            EM_SETMARGINS,
+            WPARAM(0x0003),
+            LPARAM(margin | (margin << 16)),
+        )
+    };
+}
+
+/// Re-apply the DPI-scaled horizontal text inset to every open editor.
+fn refresh_editor_margins(hwnd: HWND) {
+    let edits = with_state(hwnd, |state| {
+        state
+            .app
+            .documents()
+            .iter()
+            .filter_map(|document| document.id().and_then(|id| state.tabs.get_edit_hwnd(id)))
+            .collect::<Vec<_>>()
+    })
+    .unwrap_or_default();
+    for edit in edits {
+        set_editor_margins(hwnd, edit);
+    }
 }
 
 unsafe extern "system" fn edit_subclass_proc(
@@ -833,8 +873,23 @@ fn resize_controls_to_client(hwnd: HWND) -> Result<(), String> {
         unsafe { MoveWindow(menu_bar_hwnd, 0, tab_height, width, menu_height, true) }
             .map_err(|error| format!("failed to resize menu bar: {error}"))?;
     }
-    if let Some(bar) = with_state(hwnd, |state| state.find_bar) {
-        bar.layout(width, tab_height + menu_height);
+    // SAFETY: `hwnd` is the live main window; GetDpiForWindow takes no pointers.
+    let dpi = unsafe { GetDpiForWindow(hwnd) };
+    if let Some((bar, font, status_left, status_right)) = with_state(hwnd, |state| {
+        state.find_bar.set_dpi(dpi);
+        (
+            state.find_bar,
+            state.ui_font.for_dpi(dpi),
+            state.status_bar_left_hwnd,
+            state.status_bar_right_hwnd,
+        )
+    }) {
+        bar.layout(width, tab_height + menu_height, font);
+        for status in [status_left, status_right] {
+            // SAFETY: both are live STATIC children; WM_SETFONT does not take ownership of the
+            // font, which `ui_font` keeps alive until the window state is dropped.
+            let _ = unsafe { SendMessageW(status, WM_SETFONT, WPARAM(font.0 as usize), LPARAM(0)) };
+        }
     }
     let status_height = dpi_scale(hwnd, STATUS_BAR_HEIGHT).min(height.max(0));
     let status_y = (height - status_height).max(0);
@@ -1085,7 +1140,7 @@ fn refresh_status_bar(hwnd: HWND) {
         eol_label.push(')');
     }
     let left_text = format!(
-        "{}: {}     {} {}, {} {}",
+        "{}: {}  |  {} {}, {} {}",
         crate::i18n::text(language, crate::i18n::Text::StatusCharacters),
         character_count,
         crate::i18n::text(language, crate::i18n::Text::StatusLine),
@@ -1093,7 +1148,7 @@ fn refresh_status_bar(hwnd: HWND) {
         crate::i18n::text(language, crate::i18n::Text::StatusColumn),
         column,
     );
-    let right_text = format!("{}%     {}     {}", zoom, encoding_label, eol_label);
+    let right_text = format!("{}%  |  {}  |  {}", zoom, encoding_label, eol_label);
     let left_wide = to_wide_null(&left_text);
     let right_wide = to_wide_null(&right_text);
     // SAFETY: both HWNDs are live STATIC children; each UTF-16 buffer remains alive while
@@ -1756,7 +1811,8 @@ fn open_recent(hwnd: HWND, index: usize) {
         return;
     };
     if !path.exists() {
-        if dialogs::confirm_remove_recent(hwnd, &path.display().to_string()) {
+        let language = with_state(hwnd, |state| state.settings.language).unwrap_or_default();
+        if dialogs::confirm_remove_recent(hwnd, &path.display().to_string(), language) {
             remove_recent_entry(hwnd, index);
         }
         return;
@@ -1853,7 +1909,8 @@ fn go_to_line(hwnd: HWND) {
     let total_lines = goto::line_count(&units);
     let mut input = String::new();
     loop {
-        let Some(text) = dialogs::prompt_line_number(hwnd, total_lines, &input) else {
+        let language = with_state(hwnd, |state| state.settings.language).unwrap_or_default();
+        let Some(text) = dialogs::prompt_line_number(hwnd, total_lines, &input, language) else {
             return;
         };
         match goto::resolve_line(&text, &units) {
@@ -2134,7 +2191,12 @@ fn insert_date_time(hwnd: HWND) {
         return;
     };
     let Some(stamp) = clock::local_stamp() else {
-        dialogs::show_error(hwnd, "Could not read the system date and time.");
+        let language = with_state(hwnd, |state| state.settings.language).unwrap_or_default();
+        dialogs::show_error_in(
+            hwnd,
+            crate::i18n::text(language, crate::i18n::Text::CannotReadDateTime),
+            language,
+        );
         return;
     };
     let text = to_wide_null(&stamp);
@@ -2188,6 +2250,11 @@ fn select_range(edit: HWND, span: find::Span) {
 
 fn current_search(hwnd: HWND) -> Option<SearchFields> {
     with_state(hwnd, |state| state.find_bar.fields())
+}
+
+fn not_found_text(hwnd: HWND) -> String {
+    let language = with_state(hwnd, |state| state.settings.language).unwrap_or_default();
+    crate::i18n::text(language, crate::i18n::Text::NotFound).to_string()
 }
 
 fn set_find_status(hwnd: HWND, text: &str) {
@@ -2311,7 +2378,7 @@ fn find_in_active(hwnd: HWND, direction: Direction) {
             select_range(edit, span);
             refresh_status_bar(hwnd);
         }
-        None => set_find_status(hwnd, "Not found"),
+        None => set_find_status(hwnd, &not_found_text(hwnd)),
     }
 }
 
@@ -2371,7 +2438,7 @@ fn replace_all_in_active(hwnd: HWND) {
     let replacement = utf16_units(&search.replace);
     let Some(result) = find::replace_all(&units, &query, &replacement, search_options(&search))
     else {
-        set_find_status(hwnd, "Not found");
+        set_find_status(hwnd, &not_found_text(hwnd));
         return;
     };
     let Some(original) = units.get(result.span.start..result.span.end) else {
@@ -2383,7 +2450,8 @@ fn replace_all_in_active(hwnd: HWND) {
     }
     select_range(edit, result.span);
     replace_text_at_selection(hwnd, edit, &result.text);
-    set_find_status(hwnd, "");
+    let language = with_state(hwnd, |state| state.settings.language).unwrap_or_default();
+    set_find_status(hwnd, &find_bar::replaced_status(result.count, language));
 }
 
 /// Replace the EDIT selection with `text` as one undoable change that marks the document modified.
@@ -2673,6 +2741,8 @@ fn open_settings(hwnd: HWND) {
         return;
     };
     find_bar.set_language(updated.language);
+    // Button labels changed width, so the find bar must be measured again.
+    let _ = resize_controls_to_client(hwnd);
     refresh_tab_items(hwnd);
     refresh_title(hwnd);
     refresh_status_bar(hwnd);
@@ -3142,6 +3212,7 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
                 )
             };
             let _ = resize_controls_to_client(hwnd);
+            refresh_editor_margins(hwnd);
             extend_caption_frame(hwnd);
             LRESULT(0)
         }

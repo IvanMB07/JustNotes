@@ -2,15 +2,18 @@
 //! Its controls are children of the main window, so the existing colour handling applies.
 
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::UI::Controls::EM_SETSEL;
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, SIZE, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    GetDC, GetTextExtentPoint32W, ReleaseDC, SelectObject, HFONT, HGDIOBJ,
+};
+use windows::Win32::UI::Controls::{EM_SETMARGINS, EM_SETSEL};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, SetFocus, VK_CONTROL, VK_SHIFT};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, GetParent, GetWindowTextW, MoveWindow, SendMessageW, SetWindowTextW,
     ShowWindow, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_PUSHBUTTON, ES_AUTOHSCROLL,
     ES_NOHIDESEL, HMENU, SW_HIDE, SW_SHOWNORMAL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CHAR,
-    WM_KEYDOWN, WS_BORDER, WS_CHILD, WS_TABSTOP,
+    WM_KEYDOWN, WM_SETFONT, WS_BORDER, WS_CHILD, WS_TABSTOP,
 };
 
 use crate::find_bar_input::{
@@ -18,16 +21,23 @@ use crate::find_bar_input::{
     PREVIOUS_BUTTON_ID, QUERY_FIELD_ID, REPLACE_ALL_BUTTON_ID, REPLACE_BUTTON_ID, REPLACE_FIELD_ID,
     WRAP_AROUND_ID,
 };
+use crate::find_bar_layout::{self, ControlWidths, Slot};
 use crate::i18n::{self, Text};
 use crate::settings::Language;
 use crate::theme;
 use crate::win32::to_wide_null;
 
-/// Vertical spacing around the two rows and the height of one row.
+/// Vertical spacing around the two rows and the height of one row, at 96 DPI.
 const MARGIN: i32 = 4;
-const ROW: i32 = 28;
-const CONTROL_HEIGHT: i32 = 24;
+const ROW: i32 = 30;
+const CONTROL_HEIGHT: i32 = 26;
 const CONTROL_TOP_OFFSET: i32 = 2;
+/// Extra width beyond the text: a check box square, or the padding inside a push button.
+const CHECK_EXTRA: i32 = 26;
+const BUTTON_EXTRA: i32 = 24;
+/// Inner left and right margin of the text fields, at 96 DPI.
+const FIELD_INSET: i32 = 6;
+const EC_LEFTRIGHT: usize = 0x0003;
 /// Longest text read from one field, in UTF-16 units including the terminator.
 const TEXT_CAPACITY: usize = 512;
 const FIELD_SUBCLASS_ID: usize = 2;
@@ -66,6 +76,7 @@ pub struct FindBar {
     status: HWND,
     visible: bool,
     expanded: bool,
+    dpi: u32,
 }
 
 /// Create the find bar's controls as hidden children of `parent`.
@@ -169,6 +180,7 @@ pub fn create(parent: HWND, hinstance: HINSTANCE, language: Language) -> Result<
         status,
         visible: false,
         expanded: false,
+        dpi: 96,
     };
     bar.set_language(language);
     Ok(bar)
@@ -222,11 +234,17 @@ impl FindBar {
 
     /// Height the bar takes above the editor, in pixels. Zero while hidden.
     pub fn height(&self) -> i32 {
+        let s = |value: i32| crate::top_bar::scale_for_dpi(value, self.dpi);
         match (self.visible, self.expanded) {
             (false, _) => 0,
-            (true, false) => 2 * MARGIN + ROW,
-            (true, true) => 2 * MARGIN + 2 * ROW,
+            (true, false) => 2 * s(MARGIN) + s(ROW),
+            (true, true) => 2 * s(MARGIN) + 2 * s(ROW),
         }
+    }
+
+    /// Remember the window's DPI so heights and widths scale with it.
+    pub fn set_dpi(&mut self, dpi: u32) {
+        self.dpi = dpi.max(96);
     }
 
     /// Whether the replace row is shown.
@@ -255,22 +273,52 @@ impl FindBar {
         set_text(self.expand, if self.expanded { "▴" } else { "▾" });
     }
 
-    /// Place every control for a client `width`, with the bar's top at `top`, and apply the
-    /// visibility flags. Controls that do not fit a narrow window are clipped by the window.
-    pub fn layout(&self, width: i32, top: i32) {
-        let row1 = top + MARGIN + CONTROL_TOP_OFFSET;
-        let row2 = top + MARGIN + ROW + CONTROL_TOP_OFFSET;
-        place(self.expand, 4, row1, 26, CONTROL_HEIGHT);
-        place(self.query, 34, row1, 240, CONTROL_HEIGHT);
-        place(self.previous, 280, row1, 28, CONTROL_HEIGHT);
-        place(self.next, 312, row1, 28, CONTROL_HEIGHT);
-        place(self.match_case, 348, row1, 96, CONTROL_HEIGHT);
-        place(self.wrap_around, 448, row1, 100, CONTROL_HEIGHT);
-        place(self.status, 552, row1, 120, CONTROL_HEIGHT);
-        place(self.close, (width - 34).max(0), row1, 28, CONTROL_HEIGHT);
-        place(self.replace, 34, row2, 240, CONTROL_HEIGHT);
-        place(self.replace_button, 280, row2, 74, CONTROL_HEIGHT);
-        place(self.replace_all, 358, row2, 90, CONTROL_HEIGHT);
+    /// Place every control for a client `width`, with the bar's top at `top`, give them the
+    /// interface `font`, and apply the visibility flags. Widths of the labelled controls are
+    /// measured with that font, so translations are never clipped.
+    pub fn layout(&self, width: i32, top: i32, font: HFONT) {
+        let s = |value: i32| crate::top_bar::scale_for_dpi(value, self.dpi);
+        for hwnd in self.all_controls() {
+            // SAFETY: `hwnd` is a live child; WM_SETFONT takes the font handle (or null for the
+            // system font) in wParam and does not take ownership. Redraw is requested by MoveWindow.
+            let _ = unsafe { SendMessageW(hwnd, WM_SETFONT, WPARAM(font.0 as usize), LPARAM(0)) };
+        }
+        for field in [self.query, self.replace] {
+            // SAFETY: `field` is a live EDIT control; EM_SETMARGINS takes integers only.
+            let inset = s(FIELD_INSET) as isize;
+            let _ = unsafe {
+                SendMessageW(
+                    field,
+                    EM_SETMARGINS,
+                    WPARAM(EC_LEFTRIGHT),
+                    LPARAM(inset | (inset << 16)),
+                )
+            };
+        }
+        let widths = ControlWidths {
+            match_case: text_width(self.match_case, font) + s(CHECK_EXTRA),
+            wrap_around: text_width(self.wrap_around, font) + s(CHECK_EXTRA),
+            replace: text_width(self.replace_button, font) + s(BUTTON_EXTRA),
+            replace_all: text_width(self.replace_all, font) + s(BUTTON_EXTRA),
+        };
+        let layout = find_bar_layout::compute(width, self.dpi, widths);
+        let row1 = top + s(MARGIN) + s(CONTROL_TOP_OFFSET);
+        let row2 = top + s(MARGIN) + s(ROW) + s(CONTROL_TOP_OFFSET);
+        let height = s(CONTROL_HEIGHT);
+        let put = |hwnd: HWND, slot: Slot, y: i32| place(hwnd, slot.x, y, slot.w, height);
+        put(self.expand, layout.expand, row1);
+        put(self.query, layout.query, row1);
+        put(self.previous, layout.previous, row1);
+        put(self.next, layout.next, row1);
+        put(self.match_case, layout.match_case, row1);
+        put(self.wrap_around, layout.wrap_around, row1);
+        put(self.close, layout.close, row1);
+        if let Some(status) = layout.status {
+            put(self.status, status, row1);
+        }
+        put(self.replace, layout.replace, row2);
+        put(self.replace_button, layout.replace_button, row2);
+        put(self.replace_all, layout.replace_all, row2);
 
         for hwnd in [
             self.expand,
@@ -279,14 +327,30 @@ impl FindBar {
             self.next,
             self.match_case,
             self.wrap_around,
-            self.status,
             self.close,
         ] {
             set_shown(hwnd, self.visible);
         }
+        set_shown(self.status, self.visible && layout.status.is_some());
         for hwnd in [self.replace, self.replace_button, self.replace_all] {
             set_shown(hwnd, self.visible && self.expanded);
         }
+    }
+
+    fn all_controls(&self) -> [HWND; 11] {
+        [
+            self.query,
+            self.replace,
+            self.next,
+            self.previous,
+            self.match_case,
+            self.wrap_around,
+            self.expand,
+            self.replace_button,
+            self.replace_all,
+            self.close,
+            self.status,
+        ]
     }
 
     /// Put the caret in the search field and select its text, ready to type over.
@@ -316,6 +380,48 @@ impl FindBar {
     pub fn set_status(&self, text: &str) {
         set_text(self.status, text);
     }
+}
+
+/// Width in pixels of the control's current text in `font`.
+fn text_width(hwnd: HWND, font: HFONT) -> i32 {
+    let mut buffer = [0u16; 128];
+    // SAFETY: `buffer` is writable UTF-16 storage; GetWindowTextW writes at most its length.
+    let copied = unsafe { GetWindowTextW(hwnd, &mut buffer) };
+    let copied = usize::try_from(copied).unwrap_or(0).min(buffer.len());
+    // SAFETY: `hwnd` is a live window; the DC is released below, and the font is selected only
+    // for this query and restored first. A null font selects nothing and keeps the default.
+    unsafe {
+        let hdc = GetDC(hwnd);
+        if hdc.is_invalid() {
+            return 0;
+        }
+        let previous = if font.0.is_null() {
+            HGDIOBJ::default()
+        } else {
+            SelectObject(hdc, HGDIOBJ(font.0))
+        };
+        let mut size = SIZE::default();
+        let ok = GetTextExtentPoint32W(hdc, &buffer[..copied], &mut size).as_bool();
+        if !previous.0.is_null() {
+            SelectObject(hdc, previous);
+        }
+        ReleaseDC(hwnd, hdc);
+        if ok {
+            size.cx
+        } else {
+            0
+        }
+    }
+}
+
+/// Status shown after Replace All, such as "12 matches replaced".
+pub fn replaced_status(count: usize, language: Language) -> String {
+    let label = if count == 1 {
+        Text::ReplacedOne
+    } else {
+        Text::ReplacedCount
+    };
+    format!("{count} {}", i18n::text(language, label))
 }
 
 fn place(hwnd: HWND, x: i32, y: i32, width: i32, height: i32) {
@@ -404,4 +510,23 @@ unsafe extern "system" fn field_subclass_proc(
     }
     // SAFETY: DefSubclassProc forwards the unchanged parameters to the next procedure.
     unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::replaced_status;
+    use crate::settings::Language;
+
+    #[test]
+    fn replaced_status_is_localized_and_includes_the_count() {
+        assert_eq!(
+            replaced_status(12, Language::Spanish),
+            "12 coincidencias reemplazadas"
+        );
+        assert_eq!(replaced_status(1, Language::English), "1 match replaced");
+        assert_eq!(
+            replaced_status(1, Language::Spanish),
+            "1 coincidencia reemplazada"
+        );
+    }
 }
