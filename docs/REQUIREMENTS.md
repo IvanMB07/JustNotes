@@ -37,6 +37,7 @@ Out of scope: AI, accounts, cloud synchronization, telemetry, plugins, syntax hi
 | FR-23 | Apply rounded corners where supported. | Not a release requirement; no guarantee of custom corner rendering. |
 | FR-24 | Open Recent history. | Implemented with a bounded recent-file list and clear-history command. |
 | FR-25 | Provide English and Spanish application language. | Implemented in the localization layer and settings flow; persistence and live UI update require manual acceptance. |
+| FR-26 | Let the user select JustNotes as the default `.txt` app. | Implemented via per-user registration, AppUserModelID and a menu action that opens Windows Default Apps settings; final selection is confirmed by the user in Windows. |
 
 ## Non-functional requirements
 
@@ -63,7 +64,7 @@ The application has a custom-painted tab/menu top area and themed application-ow
 
 ## Command baseline
 
-- File: New Tab (Ctrl+N), Open (Ctrl+O), Save (Ctrl+S), Save As (Ctrl+Shift+S), Close Tab (Ctrl+W), Settings, About and Exit.
+- File: New Tab (Ctrl+N), Open (Ctrl+O), Save (Ctrl+S), Save As (Ctrl+Shift+S), Close Tab (Ctrl+W), Settings, Set as Default App for `.txt`, About and Exit.
 - Edit: Undo (Ctrl+Z), Cut (Ctrl+X), Copy (Ctrl+C), Paste (Ctrl+V), Select All (Ctrl+A), Go To Line (Ctrl+G), Find (Ctrl+F), Find Next (F3), Find Previous (Shift+F3), Replace (Ctrl+H), Insert Date/Time (F5).
 - View: Zoom In, Zoom Out, Restore Default Zoom (Ctrl+0), Word Wrap, Font and Restore Default Font.
 - Redo is unavailable because the classic Win32 EDIT control does not provide redo.
@@ -79,7 +80,8 @@ Before a v1.0.0 release, execute and record desktop checks for:
 - settings and font selection;
 - minimize, maximize, restore, close, title-area double-click and window dragging;
 - DPI scaling and monitor transitions;
-- repeated document/tab lifecycle.
+- repeated document/tab lifecycle;
+- selecting JustNotes as the default `.txt` app through Windows Default Apps settings.
 
 See `docs/PHASE-2-ACCEPTANCE.md` and `docs/PHASE-3-ACCEPTANCE.md`.
 

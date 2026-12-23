@@ -14,7 +14,7 @@ Build a lightweight native Windows plain-text editor with a familiar Notepad wor
 - Keep dependencies and background work minimal.
 - Measure binary size, memory, startup and responsiveness; do not infer performance from implementation language.
 
-## Status snapshot — 20 December 2026
+## Status snapshot — 23 December 2026
 
 | Area | Implementation status | Verification status |
 |---|---|---|
@@ -29,6 +29,7 @@ Build a lightweight native Windows plain-text editor with a familiar Notepad wor
 | Visual interface | Implemented in code | Custom top bar, tab/menu painting and themed dialogs exist; visual and interaction acceptance is manual. |
 | Font selection | Implemented in code | Native font selection path exists; inspect on Windows for correct rendering and persistence behavior. |
 | Icon, manifest and DPI | Implemented | Embedded manifest and DPI handling exist; multi-monitor and scaling acceptance remains manual. |
+| Default `.txt` app registration | Implemented in code | Per-user registry writes and AppUserModelID are covered by unit tests; the ignored real-registry test passed on 2026-12-23 with cleanup. Selecting JustNotes in Windows Default Apps remains a manual check. |
 | Performance evaluation | Not measured | No comparative performance claims are made. |
 | Packaging/release | Not yet published | Release build and clean-machine execution must be verified for the final release commit. |
 
@@ -79,6 +80,7 @@ Build a lightweight native Windows plain-text editor with a familiar Notepad wor
 - [x] English/Spanish application language.
 - [x] Application icon and embedded manifest.
 - [x] Per-Monitor V2 DPI awareness and DPI-change handling.
+- [x] Per-user `.txt` registration and menu flow for choosing JustNotes as the default app (ADR-0013).
 - [ ] Complete visual, accessibility, window-chrome and multi-monitor manual acceptance.
 - [ ] Resolve any remaining defects found by manual acceptance before release.
 

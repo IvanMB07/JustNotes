@@ -16,6 +16,7 @@ The codebase includes:
 - Native/application-owned dialogs, including settings and font selection paths.
 - Find/Replace bar, Go To Line, date/time insertion, zoom and Word Wrap.
 - Recent-file history and persistent application preferences.
+- Per-user `.txt` handler registration, AppUserModelID and a menu path to Windows Default Apps settings.
 - English/Spanish application strings.
 - Centralized dark palette and GDI resources.
 - Embedded application icon/manifest and DPI-aware layout.
@@ -35,6 +36,8 @@ Uses the Windows GUI subsystem attribute, calls `justnotes::window::run()`, and 
 - Maps an EDIT HWND notification to its DocumentId.
 - Coordinates active document, visible EDIT control, tab state, focus and window title.
 - Handles resize, DPI changes, painting, window chrome hit testing and application shutdown.
+- Sets the process's explicit AppUserModelID at startup (best effort).
+- Handles the File → Set as Default App for `.txt...` flow: registers under `HKCU` via `association`, shows the result and opens Windows Default Apps settings.
 - Resolves modified documents before closing tabs or the application.
 
 All HWND operations remain on the Win32 UI thread. Message pointers must not outlive their callback.
@@ -68,6 +71,9 @@ Defines stable command identifiers, native menus and keyboard accelerators. Redo
 ### Settings and recent files — `src/settings.rs`, `src/recent.rs`
 Persist supported preferences and recent-file history under the user's local application data. Settings include the application language and defaults such as Word Wrap/zoom for new documents, plus font-related configuration where supported by the current implementation. Recent history is bounded and ordered newest-first.
 
+### File associations — `src/association.rs`
+Builds the per-user registry write plan for JustNotes' `.txt` ProgID, `Applications` entry, `OpenWithProgids` flag, capability registration and AppUserModelID. Applies the writes under `HKCU\Software`, notifies the shell with `SHChangeNotify`, sets the process AppUserModelID and opens `ms-settings:defaultapps?registeredAppUser=JustNotes`. It never writes the `.txt` default value or `UserChoice`; Windows requires the user to confirm the default in Settings (ADR-0013).
+
 ### Theme and resources — `src/theme.rs`
 Centralizes the palette and owned GDI brush resources. The palette baseline is background `#191B20`, text `#ECEEF2`, accent `#FF7B1D`. DWM/system surfaces can fall back to Windows-managed rendering.
 
@@ -88,6 +94,7 @@ Centralizes the palette and owned GDI brush resources. The palette baseline is b
 | `src/icon.rs` | Application icon resource integration |
 | `src/win32.rs` | Shared UTF-16/Win32 helpers |
 | `src/trace.rs` | Diagnostic tracing helpers |
+| `src/association.rs` | Per-user `.txt` registration, AppUserModelID and Default Apps settings launch |
 
 ## Document and tab invariants
 
@@ -125,4 +132,4 @@ The EDIT control uses a Windows-native UTF-16 representation. File bytes and in-
 
 ## Verification status
 
-Automated tests cover pure application/document logic, encoding/EOL, file I/O, search, settings, tab associations, command mapping and selected UI helpers. The exact commit's Windows CI must be checked before claiming a green build. Native UI behavior—including caption buttons, double-click maximize/restore, last-tab closure, dialog controls, localization, Word Wrap and DPI transitions—requires real Windows desktop acceptance. Performance claims require repeatable measurements.
+Automated tests cover pure application/document logic, encoding/EOL, file I/O, search, settings, tab associations, command mapping, association write planning and selected UI helpers. The real-registry association test is gated with `#[ignore]` and documented as a manual Windows check; it verifies written registry values and restores cleanup. The exact commit's Windows CI must be checked before claiming a green build. Native UI behavior—including caption buttons, double-click maximize/restore, last-tab closure, dialog controls, localization, Word Wrap, the Default Apps selection flow and DPI transitions—requires real Windows desktop acceptance. Performance claims require repeatable measurements.
