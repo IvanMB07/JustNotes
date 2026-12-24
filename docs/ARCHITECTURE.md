@@ -83,7 +83,7 @@ Centralizes the palette and owned GDI brush resources. The palette baseline is b
 |---|---|
 | `src/dialog_template.rs` | In-memory Win32 dialog-template layout |
 | `src/find.rs` | Pure search and replacement rules |
-| `src/find_bar.rs` | Native find/replace bar |
+| `src/find_bar.rs` | Custom GDI-drawn find/replace panel with native borderless EDIT fields, linear icon controls and session search-history dropdown |
 | `src/find_bar_input.rs` | Find-bar keyboard and control-id rules |
 | `src/font.rs` | Font profile validation and conversion |
 | `src/goto.rs` | Go To Line parsing and UTF-16 position calculation |

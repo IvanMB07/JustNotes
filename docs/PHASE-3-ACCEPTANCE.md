@@ -316,14 +316,15 @@ Commands: Edit → Find... (Ctrl+F), Find Next (F3), Find Previous (Shift+F3), R
 - P3-F-M12: Esc in a bar field closes the bar and returns focus to the document; the editor text is not changed.
 - P3-F-M13: While focus is in a bar field, Ctrl+C, Ctrl+V and Ctrl+A act on the field, not on the document.
 - P3-F-M14: The bar keeps the match highlighted (ES_NOHIDESEL) while focus is in the bar.
-- P3-F-M15: The bar's buttons use the standard Windows look; the fields follow the dark theme. Record a screenshot and compare with the Notepad style in ADR-0011.
+- P3-F-M15: The bar uses the custom dark chrome: raised `#292C32` fields with subtle borders, magnifier and history chevron inside the search field, linear previous/next/expand/close icons, integrated custom check boxes and Replace buttons, and hover/pressed/focus states. Record screenshots at 600 px, 960 px and 150% DPI.
+- P3-F-M16: Tab and Shift+Tab move focus through the visible custom controls and fields with a visible focus indicator; Space or Enter activates the focused control; Esc closes the bar. When the replace row is collapsed, focus skips its controls.
+- P3-F-M17: The history chevron opens a dropdown with executed searches newest first (deduplicated, up to 8); Up/Down/Enter/Esc and mouse clicks select or dismiss; an empty list shows `No hay búsquedas recientes` / `No recent searches`. New tabs created after startup leave the dropdown visible when opened.
+- P3-F-M18: In Spanish and English the custom labels and placeholders fit without clipping at 600 px and 150% DPI.
 
 ### Known limitations (B6)
 
 - The EDIT control keeps only one undo step, so Replace All is undone as a whole, but any later edit replaces that undo step.
-- Tab does not move between the bar's fields and buttons; use the mouse or Enter.
-- The bar does not reflow below a narrow window width; controls are clipped.
-- Search text and options are kept in memory only and are not saved between sessions.
+- Search text and the search-history dropdown are kept in memory only for the run of the application and are not saved between sessions; the history list has no persisted settings.
 
 ### Commands to run on Windows
 
