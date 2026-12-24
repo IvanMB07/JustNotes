@@ -56,7 +56,7 @@ const TAB_MAX_WIDTH: i32 = 220;
 const TAB_ALWAYS_SHOW_CLOSE_MIN_WIDTH: i32 = 92;
 const PLUS_BUTTON_SIZE: i32 = 28;
 const PLUS_BUTTON_GAP: i32 = 6;
-const CLOSE_BUTTON_SIZE: i32 = 20;
+const CLOSE_BUTTON_SIZE: i32 = 24;
 const CLOSE_BUTTON_RIGHT_PAD: i32 = 6;
 /// Diameter and trailing gap of the unsaved-changes dot, at 96 DPI.
 const MODIFIED_DOT_SIZE: i32 = 7;
@@ -1035,11 +1035,16 @@ fn paint_tab_bar(hwnd: HWND) {
                 if slot.show_close {
                     let close_hovered = state.hovered_close == Some(i);
                     if close_hovered {
+                        let close_fill = if state.pressed_close == Some(i) {
+                            theme::BUTTON_PRESSED_COLOR
+                        } else {
+                            theme::HOVER_SURFACE_COLOR
+                        };
                         fill_round_rect(
                             mem_dc,
                             &slot.close_rect,
                             scale_for_dpi(4, dpi),
-                            theme::HOVER_SURFACE_COLOR,
+                            close_fill,
                             None,
                         );
                     }
@@ -1326,6 +1331,19 @@ mod tests {
         let last_tab = layout.tabs[9].rect;
         assert!(last_tab.right <= layout.new_tab_rect.left);
         assert!(layout.new_tab_rect.right <= 420);
+    }
+
+    #[test]
+    fn close_button_has_comfortable_hit_target() {
+        let layout = compute_tab_bar_layout(800, 36, 1, Some(0), None, 96);
+        let close = layout.tabs[0].close_rect;
+        assert!(close.right - close.left >= 24);
+        assert!(close.bottom - close.top >= 24);
+
+        let scaled = compute_tab_bar_layout(800, 72, 1, Some(0), None, 192);
+        let close = scaled.tabs[0].close_rect;
+        assert!(close.right - close.left >= 48);
+        assert!(close.bottom - close.top >= 48);
     }
 
     #[test]

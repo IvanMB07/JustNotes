@@ -335,7 +335,7 @@ fn message_dialog_spec(
         .map(|line| line.chars().count().max(1).div_ceil(44))
         .sum::<usize>()
         .max(1);
-    let message_height = (lines as i16 * 11 + 8).clamp(24, 180);
+    let message_height = (lines as i16 * 8 + 4).clamp(12, 180);
     let button_y = PAD + message_height + 10;
     let height = button_y + BUTTON_H + PAD;
     let mut items = vec![DialogItem {
@@ -1781,8 +1781,8 @@ fn invalidate_dialog_control(hwnd: HWND, id: u16) {
 #[cfg(test)]
 mod tests {
     use super::{
-        eol_confirmation_from_answer, file_dialog_filter, file_dialog_title, save_changes_prompt,
-        save_choice_from_answer, MessageButton,
+        eol_confirmation_from_answer, file_dialog_filter, file_dialog_title, message_dialog_spec,
+        save_changes_prompt, save_choice_from_answer, MessageButton,
     };
     use crate::app::SaveChoice;
     use crate::settings::Language;
@@ -1808,6 +1808,24 @@ mod tests {
             save_changes_prompt("notes.txt", Language::English),
             "Save changes to \"notes.txt\" before continuing?"
         );
+    }
+
+    #[test]
+    fn message_dialog_uses_compact_height_for_short_messages() {
+        let spec = message_dialog_spec(
+            "Title",
+            "First line\nSecond line",
+            &[(MessageButton::Ok, "OK")],
+        );
+        let message = &spec.items[0];
+        let button = &spec.items[1];
+        assert_eq!(message.cy, 20);
+        assert!(button.y >= message.y + message.cy);
+        assert!(spec.cy < 85);
+
+        let long = message_dialog_spec("Title", &"word ".repeat(120), &[(MessageButton::Ok, "OK")]);
+        assert!(long.cy > spec.cy);
+        assert!(long.items[1].y >= long.items[0].y + long.items[0].cy);
     }
 
     #[test]

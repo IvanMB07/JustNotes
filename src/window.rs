@@ -77,6 +77,8 @@ const STATUS_BAR_LEFT_CONTROL_ID: usize = 103;
 const STATUS_BAR_RIGHT_CONTROL_ID: usize = 104;
 /// Win32 STATIC style: align the control's text to its right edge.
 const SS_RIGHT_STYLE: u32 = 0x0002;
+/// Win32 STATIC style: center single-line text vertically in the control.
+const SS_CENTERIMAGE_STYLE: u32 = 0x0200;
 const STATUS_BAR_HEIGHT: i32 = 26;
 /// Horizontal inset of the status bar text from the window edges.
 const STATUS_BAR_PAD_X: i32 = 12;
@@ -612,9 +614,12 @@ fn create_status_bar(parent: HWND, hinstance: HINSTANCE) -> Result<(HWND, HWND),
             )
         }
     };
-    let left = create(STATUS_BAR_LEFT_CONTROL_ID, 0)
+    let left = create(STATUS_BAR_LEFT_CONTROL_ID, SS_CENTERIMAGE_STYLE)
         .map_err(|error| format!("failed to create left status control: {error}"))?;
-    let right = match create(STATUS_BAR_RIGHT_CONTROL_ID, SS_RIGHT_STYLE) {
+    let right = match create(
+        STATUS_BAR_RIGHT_CONTROL_ID,
+        SS_RIGHT_STYLE | SS_CENTERIMAGE_STYLE,
+    ) {
         Ok(hwnd) => hwnd,
         Err(error) => {
             // SAFETY: left was created above and has not been published in window state.
