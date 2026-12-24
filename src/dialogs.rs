@@ -24,8 +24,7 @@ use windows::Win32::UI::Controls::Dialogs::{
     OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW, OPEN_FILENAME_FLAGS,
 };
 use windows::Win32::UI::Controls::{
-    CheckDlgButton, IsDlgButtonChecked, BST_CHECKED, BST_UNCHECKED, DRAWITEMSTRUCT, ODS_FOCUS,
-    ODS_SELECTED, ODT_BUTTON, WM_MOUSELEAVE,
+    DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED, ODT_BUTTON, WM_MOUSELEAVE,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
@@ -33,11 +32,11 @@ use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindow
 use windows::Win32::UI::WindowsAndMessaging::{
     DialogBoxIndirectParamW, EndDialog, GetClassNameW, GetDlgCtrlID, GetDlgItem, GetDlgItemTextW,
     GetParent, GetPropW, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, MessageBoxW,
-    RemovePropW, SendMessageW, SetDlgItemTextW, SetPropW, SetWindowLongPtrW, DLGTEMPLATE,
-    DM_SETDEFID, GWL_STYLE, GW_CHILD, GW_HWNDNEXT, IDCANCEL, IDNO, IDOK, IDYES, MB_ICONERROR,
-    MB_OK, MESSAGEBOX_STYLE, WINDOW_LONG_PTR_INDEX, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLORDLG,
-    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DRAWITEM, WM_GETFONT, WM_INITDIALOG, WM_NCDESTROY,
-    WM_NCPAINT, WM_SETFONT,
+    RemovePropW, SendMessageW, SetDlgItemTextW, SetPropW, SetWindowLongPtrW, BN_CLICKED,
+    DLGTEMPLATE, DM_SETDEFID, GWL_STYLE, GW_CHILD, GW_HWNDNEXT, IDCANCEL, IDNO, IDOK, IDYES,
+    MB_ICONERROR, MB_OK, MESSAGEBOX_STYLE, WINDOW_LONG_PTR_INDEX, WM_COMMAND, WM_CTLCOLORBTN,
+    WM_CTLCOLORDLG, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DRAWITEM, WM_GETFONT, WM_INITDIALOG,
+    WM_NCDESTROY, WM_NCPAINT, WM_SETFONT,
 };
 
 use crate::app::SaveChoice;
@@ -252,12 +251,12 @@ const HOVER_BUTTON_PROP: PCWSTR = w!("JustNotes.HoveredButton");
 const BUTTON_SUBCLASS_ID: usize = 0x4A4E;
 const EDIT_SUBCLASS_ID: usize = 0x4A4F;
 
-/// Visual variant for an owner-drawn dialog button.
+/// Visual variant for an owner-drawn dialog button; checkboxes carry their checked state.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DialogButtonKind {
+    Check(bool),
     Primary,
     Secondary,
-    Check,
 }
 
 /// Button choices offered by the dark message dialog.
@@ -726,17 +725,18 @@ fn draw_ownerdraw_text(
 }
 
 /// Paint an ownerdraw checkbox with an accent check mark and light label.
+///
+/// The checked state comes from the dialog's draft state: ownerdraw buttons discard
+/// `BM_SETCHECK`/`CheckDlgButton`, so storing it on the control would never read back.
 fn paint_dialog_checkbox(
-    hwnd: HWND,
     draw: &DRAWITEMSTRUCT,
     dpi: u32,
     hovered: bool,
     focused: bool,
+    checked: bool,
 ) {
     let hdc = draw.hDC;
     theme::fill_solid_rect(hdc, &draw.rcItem, theme::BACKGROUND_COLOR);
-    // SAFETY: `hwnd` is the live dialog and the control id belongs to this checkbox child.
-    let checked = unsafe { IsDlgButtonChecked(hwnd, draw.CtlID as i32) } != 0;
     let scale = |value: i32| ((value * dpi as i32) / 96).max(1);
     let size = scale(14);
     let top = draw.rcItem.top + (draw.rcItem.bottom - draw.rcItem.top - size).max(0) / 2;
@@ -799,8 +799,8 @@ fn paint_dialog_button(hwnd: HWND, draw: &DRAWITEMSTRUCT, kind: DialogButtonKind
     let hovered = hovered_button(hwnd) == draw.CtlID;
     let pressed = (draw.itemState.0 & ODS_SELECTED.0) != 0;
     let focused = (draw.itemState.0 & ODS_FOCUS.0) != 0;
-    if kind == DialogButtonKind::Check {
-        paint_dialog_checkbox(hwnd, draw, dpi, hovered, focused);
+    if let DialogButtonKind::Check(checked) = kind {
+        paint_dialog_checkbox(draw, dpi, hovered, focused, checked);
         return;
     }
     let (fill, outline, text_color) = if kind == DialogButtonKind::Primary {
@@ -1538,111 +1538,70 @@ unsafe extern "system" fn settings_prompt_proc(
             init_dark_dialog(hwnd, IDOK.0);
             // SAFETY: the same pointer, read during initialization only.
             if let Some(state) = unsafe { (lparam.0 as *mut SettingsState).as_mut() } {
-                set_dialog_checked(hwnd, SETTINGS_WRAP_ID, state.initial.default_word_wrap);
                 set_dialog_text(
                     hwnd,
                     SETTINGS_ZOOM_ID,
                     &state.initial.default_zoom.percent().to_string(),
                 );
-                set_dialog_checked(
-                    hwnd,
-                    SETTINGS_LANGUAGE_EN_ID,
-                    state.initial.language == Language::English,
-                );
-                set_dialog_checked(
-                    hwnd,
-                    SETTINGS_LANGUAGE_ES_ID,
-                    state.initial.language == Language::Spanish,
-                );
                 set_font_preview(hwnd, state);
             }
             1
         }
-        WM_DRAWITEM => handle_draw_item(hwnd, lparam, |id| {
-            if id == IDOK.0 {
-                DialogButtonKind::Primary
-            } else if [
-                i32::from(SETTINGS_WRAP_ID),
-                i32::from(SETTINGS_LANGUAGE_EN_ID),
-                i32::from(SETTINGS_LANGUAGE_ES_ID),
-            ]
-            .contains(&id)
-            {
-                DialogButtonKind::Check
-            } else {
-                DialogButtonKind::Secondary
-            }
-        }),
+        WM_DRAWITEM => {
+            let raw = dialog_state_ptr::<SettingsState>(hwnd);
+            // SAFETY: non-null points to the live state passed during this modal call.
+            let state = unsafe { raw.as_ref() };
+            handle_draw_item(hwnd, lparam, |id| {
+                if id == IDOK.0 {
+                    DialogButtonKind::Primary
+                } else if let Some(checked) = state.and_then(|state| {
+                    settings_checkbox_checked(state.draft_word_wrap, state.draft_language, id)
+                }) {
+                    DialogButtonKind::Check(checked)
+                } else {
+                    DialogButtonKind::Secondary
+                }
+            })
+        }
         WM_COMMAND => {
             // The control id is the low word of wParam; the notification code is the high word.
             let id = (wparam.0 & 0xFFFF) as i32;
+            let notification = (wparam.0 >> 16) as u32;
+            if notification != BN_CLICKED {
+                return 0;
+            }
             if id == i32::from(SETTINGS_WRAP_ID) {
-                let raw = unsafe {
-                    GetWindowLongPtrW(
-                        hwnd,
-                        WINDOW_LONG_PTR_INDEX(dialog_user_data_offset() as i32),
-                    )
-                } as *mut SettingsState;
-                if let Some(state) = unsafe { raw.as_mut() } {
+                if let Some(state) = unsafe { settings_state_ptr(hwnd).as_mut() } {
                     state.draft_word_wrap = !state.draft_word_wrap;
-                    set_dialog_checked(hwnd, SETTINGS_WRAP_ID, state.draft_word_wrap);
                 }
                 invalidate_dialog_control(hwnd, SETTINGS_WRAP_ID);
                 return 1;
             }
             if id == i32::from(SETTINGS_LANGUAGE_EN_ID) {
-                let raw = unsafe {
-                    GetWindowLongPtrW(
-                        hwnd,
-                        WINDOW_LONG_PTR_INDEX(dialog_user_data_offset() as i32),
-                    )
-                } as *mut SettingsState;
-                if let Some(state) = unsafe { raw.as_mut() } {
+                if let Some(state) = unsafe { settings_state_ptr(hwnd).as_mut() } {
                     state.draft_language = Language::English;
                 }
-                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_EN_ID, true);
-                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_ES_ID, false);
                 invalidate_dialog_control(hwnd, SETTINGS_LANGUAGE_EN_ID);
                 invalidate_dialog_control(hwnd, SETTINGS_LANGUAGE_ES_ID);
                 return 1;
             }
             if id == i32::from(SETTINGS_LANGUAGE_ES_ID) {
-                let raw = unsafe {
-                    GetWindowLongPtrW(
-                        hwnd,
-                        WINDOW_LONG_PTR_INDEX(dialog_user_data_offset() as i32),
-                    )
-                } as *mut SettingsState;
-                if let Some(state) = unsafe { raw.as_mut() } {
+                if let Some(state) = unsafe { settings_state_ptr(hwnd).as_mut() } {
                     state.draft_language = Language::Spanish;
                 }
-                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_EN_ID, false);
-                set_dialog_checked(hwnd, SETTINGS_LANGUAGE_ES_ID, true);
                 invalidate_dialog_control(hwnd, SETTINGS_LANGUAGE_EN_ID);
                 invalidate_dialog_control(hwnd, SETTINGS_LANGUAGE_ES_ID);
                 return 1;
             }
             if id == i32::from(SETTINGS_FONT_RESET_ID) {
-                let raw = unsafe {
-                    GetWindowLongPtrW(
-                        hwnd,
-                        WINDOW_LONG_PTR_INDEX(dialog_user_data_offset() as i32),
-                    )
-                } as *mut SettingsState;
-                if let Some(state) = unsafe { raw.as_mut() } {
+                if let Some(state) = unsafe { settings_state_ptr(hwnd).as_mut() } {
                     state.draft_font = None;
                     set_font_preview(hwnd, state);
                 }
                 return 1;
             }
             if id == i32::from(SETTINGS_FONT_BUTTON_ID) {
-                let raw = unsafe {
-                    GetWindowLongPtrW(
-                        hwnd,
-                        WINDOW_LONG_PTR_INDEX(dialog_user_data_offset() as i32),
-                    )
-                } as *mut SettingsState;
-                if let Some(state) = unsafe { raw.as_mut() } {
+                if let Some(state) = unsafe { settings_state_ptr(hwnd).as_mut() } {
                     if let Some(font) = choose_editor_font(hwnd, state.draft_font) {
                         state.draft_font = Some(font);
                         set_font_preview(hwnd, state);
@@ -1657,15 +1616,8 @@ unsafe extern "system" fn settings_prompt_proc(
                     show_error_in(hwnd, i18n::text(language, Text::InvalidZoom), language);
                     return 1;
                 };
-                // SAFETY: the user data holds the state pointer stored in WM_INITDIALOG.
-                let raw = unsafe {
-                    GetWindowLongPtrW(
-                        hwnd,
-                        WINDOW_LONG_PTR_INDEX(dialog_user_data_offset() as i32),
-                    )
-                } as *mut SettingsState;
-                // SAFETY: a non-null pointer refers to the live state of this modal call.
-                if let Some(state) = unsafe { raw.as_mut() } {
+                // SAFETY: the pointer refers to the live state of this modal call.
+                if let Some(state) = unsafe { settings_state_ptr(hwnd).as_mut() } {
                     state.result = Some(Settings {
                         default_word_wrap: state.draft_word_wrap,
                         default_zoom: zoom,
@@ -1689,17 +1641,32 @@ unsafe extern "system" fn settings_prompt_proc(
     }
 }
 
-/// Language currently chosen in the open Settings dialog (English if its state is missing).
-fn dialog_language(hwnd: HWND) -> Language {
-    // SAFETY: the user data holds the state pointer stored in WM_INITDIALOG, or null.
-    let raw = unsafe {
+/// State pointer stored in the Settings dialog's user data slot during `WM_INITDIALOG`.
+fn settings_state_ptr(hwnd: HWND) -> *mut SettingsState {
+    // SAFETY: the user data slot holds the state pointer stored in WM_INITDIALOG, or null.
+    (unsafe {
         GetWindowLongPtrW(
             hwnd,
             WINDOW_LONG_PTR_INDEX(dialog_user_data_offset() as i32),
         )
-    } as *const SettingsState;
+    }) as *mut SettingsState
+}
+
+/// Checked state of a Settings checkbox, taken from the dialog's draft values.
+fn settings_checkbox_checked(word_wrap: bool, language: Language, id: i32) -> Option<bool> {
+    match id as u16 {
+        SETTINGS_WRAP_ID => Some(word_wrap),
+        SETTINGS_LANGUAGE_EN_ID => Some(language == Language::English),
+        SETTINGS_LANGUAGE_ES_ID => Some(language == Language::Spanish),
+        _ => None,
+    }
+}
+
+/// Language currently chosen in the open Settings dialog (English if its state is missing).
+fn dialog_language(hwnd: HWND) -> Language {
     // SAFETY: a non-null pointer refers to the live state of this modal call.
-    unsafe { raw.as_ref() }.map_or(Language::English, |state| state.draft_language)
+    unsafe { settings_state_ptr(hwnd).as_ref() }
+        .map_or(Language::English, |state| state.draft_language)
 }
 
 fn set_font_preview(hwnd: HWND, state: &mut SettingsState) {
@@ -1763,12 +1730,6 @@ fn read_dialog_text(hwnd: HWND, id: u16) -> String {
     String::from_utf16_lossy(&buffer[..copied.min(buffer.len())])
 }
 
-fn set_dialog_checked(hwnd: HWND, id: u16, checked: bool) {
-    let state = if checked { BST_CHECKED } else { BST_UNCHECKED };
-    // SAFETY: `hwnd` is the dialog being initialized and `id` names one of its check boxes.
-    let _ = unsafe { CheckDlgButton(hwnd, i32::from(id), state) };
-}
-
 /// Repaint one ownerdraw checkbox after its checked state is changed in code.
 fn invalidate_dialog_control(hwnd: HWND, id: u16) {
     // SAFETY: `hwnd` is the running dialog; a successful lookup returns a live child control.
@@ -1782,7 +1743,8 @@ fn invalidate_dialog_control(hwnd: HWND, id: u16) {
 mod tests {
     use super::{
         eol_confirmation_from_answer, file_dialog_filter, file_dialog_title, message_dialog_spec,
-        save_changes_prompt, save_choice_from_answer, MessageButton,
+        save_changes_prompt, save_choice_from_answer, settings_checkbox_checked, MessageButton,
+        SETTINGS_LANGUAGE_EN_ID, SETTINGS_LANGUAGE_ES_ID, SETTINGS_WRAP_ID,
     };
     use crate::app::SaveChoice;
     use crate::settings::Language;
@@ -1851,5 +1813,33 @@ mod tests {
             SaveChoice::Cancel
         );
         assert_eq!(save_choice_from_answer(None), SaveChoice::Cancel);
+    }
+
+    #[test]
+    fn settings_checkboxes_reflect_the_draft_state() {
+        let wrap = i32::from(SETTINGS_WRAP_ID);
+        let english = i32::from(SETTINGS_LANGUAGE_EN_ID);
+        let spanish = i32::from(SETTINGS_LANGUAGE_ES_ID);
+        assert_eq!(
+            settings_checkbox_checked(true, Language::Spanish, wrap),
+            Some(true)
+        );
+        assert_eq!(
+            settings_checkbox_checked(false, Language::Spanish, wrap),
+            Some(false)
+        );
+        assert_eq!(
+            settings_checkbox_checked(false, Language::English, english),
+            Some(true)
+        );
+        assert_eq!(
+            settings_checkbox_checked(false, Language::English, spanish),
+            Some(false)
+        );
+        assert_eq!(
+            settings_checkbox_checked(false, Language::Spanish, spanish),
+            Some(true)
+        );
+        assert_eq!(settings_checkbox_checked(false, Language::Spanish, 1), None);
     }
 }
