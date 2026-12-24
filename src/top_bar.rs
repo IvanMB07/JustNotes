@@ -56,8 +56,11 @@ const TAB_MAX_WIDTH: i32 = 220;
 const TAB_ALWAYS_SHOW_CLOSE_MIN_WIDTH: i32 = 92;
 const PLUS_BUTTON_SIZE: i32 = 28;
 const PLUS_BUTTON_GAP: i32 = 6;
-const CLOSE_BUTTON_SIZE: i32 = 20;
+const CLOSE_BUTTON_SIZE: i32 = 24;
 const CLOSE_BUTTON_RIGHT_PAD: i32 = 6;
+/// Diameter and trailing gap of the unsaved-changes dot, at 96 DPI.
+const MODIFIED_DOT_SIZE: i32 = 7;
+const MODIFIED_DOT_GAP: i32 = 7;
 const MENU_LEFT_MARGIN: i32 = 6;
 const MENU_ITEM_GAP: i32 = 2;
 const MENU_ITEM_PAD_X: i32 = 10;
@@ -988,23 +991,32 @@ fn paint_tab_bar(hwnd: HWND) {
                     if is_active || is_hovered {
                         theme::TEXT_COLOR
                     } else {
-                        theme::MUTED_TEXT_COLOR
+                        theme::TAB_INACTIVE_TEXT_COLOR
                     },
                 );
 
-                let text_left = slot.rect.left + scale_for_dpi(12, dpi);
+                let mut text_left = slot.rect.left + scale_for_dpi(12, dpi);
+                if item.is_modified {
+                    // A small accent dot marks unsaved changes without moving the title around
+                    // like a leading asterisk did.
+                    let dot = scale_for_dpi(MODIFIED_DOT_SIZE, dpi);
+                    let dot_top = slot.rect.top + ((slot.rect.bottom - slot.rect.top) - dot) / 2;
+                    let dot_rect = RECT {
+                        left: text_left,
+                        top: dot_top,
+                        right: text_left + dot,
+                        bottom: dot_top + dot,
+                    };
+                    fill_round_rect(mem_dc, &dot_rect, dot, theme::ACCENT_COLOR, None);
+                    text_left += dot + scale_for_dpi(MODIFIED_DOT_GAP, dpi);
+                }
                 let text_right = if slot.show_close {
                     slot.close_rect.left - scale_for_dpi(4, dpi)
                 } else {
                     slot.rect.right - scale_for_dpi(8, dpi)
                 };
                 if text_right > text_left {
-                    let label = if item.is_modified {
-                        format!("*{}", item.title)
-                    } else {
-                        item.title.clone()
-                    };
-                    let mut wide = to_wide_null(&label);
+                    let mut wide = to_wide_null(&item.title);
                     let len = wide.len().saturating_sub(1);
                     let mut text_rect = RECT {
                         left: text_left,
@@ -1023,11 +1035,16 @@ fn paint_tab_bar(hwnd: HWND) {
                 if slot.show_close {
                     let close_hovered = state.hovered_close == Some(i);
                     if close_hovered {
+                        let close_fill = if state.pressed_close == Some(i) {
+                            theme::BUTTON_PRESSED_COLOR
+                        } else {
+                            theme::HOVER_SURFACE_COLOR
+                        };
                         fill_round_rect(
                             mem_dc,
                             &slot.close_rect,
                             scale_for_dpi(4, dpi),
-                            theme::HOVER_SURFACE_COLOR,
+                            close_fill,
                             None,
                         );
                     }
@@ -1314,6 +1331,19 @@ mod tests {
         let last_tab = layout.tabs[9].rect;
         assert!(last_tab.right <= layout.new_tab_rect.left);
         assert!(layout.new_tab_rect.right <= 420);
+    }
+
+    #[test]
+    fn close_button_has_comfortable_hit_target() {
+        let layout = compute_tab_bar_layout(800, 36, 1, Some(0), None, 96);
+        let close = layout.tabs[0].close_rect;
+        assert!(close.right - close.left >= 24);
+        assert!(close.bottom - close.top >= 24);
+
+        let scaled = compute_tab_bar_layout(800, 72, 1, Some(0), None, 192);
+        let close = scaled.tabs[0].close_rect;
+        assert!(close.right - close.left >= 48);
+        assert!(close.bottom - close.top >= 48);
     }
 
     #[test]

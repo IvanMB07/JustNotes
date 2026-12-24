@@ -12,6 +12,7 @@ use windows::Win32::Graphics::Gdi::{
     CreateSolidBrush, DeleteObject, FillRect, GetStockObject, SetBkColor, SetBkMode,
     SetDCBrushColor, SetTextColor, DC_BRUSH, HBRUSH, HDC, OPAQUE,
 };
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::UI::Controls::SetWindowTheme;
 
 /// Convert 8-bit RGB channels to a Win32 `COLORREF` (`0x00BBGGRR`).
@@ -31,6 +32,8 @@ pub const HOVER_SURFACE_COLOR: COLORREF = colorref(0x36, 0x3A, 0x44);
 pub const BORDER_COLOR: COLORREF = colorref(0x30, 0x34, 0x3C);
 /// Muted labels and secondary metadata (`#9298A3`).
 pub const MUTED_TEXT_COLOR: COLORREF = colorref(0x92, 0x98, 0xA3);
+/// Slightly brighter muted gray for inactive tab titles (`#A7ADB8`), so they stay legible.
+pub const TAB_INACTIVE_TEXT_COLOR: COLORREF = colorref(0xA7, 0xAD, 0xB8);
 /// Secondary light gray text for menu bar items (`#C8CDD6`).
 pub const MENU_TEXT_COLOR: COLORREF = colorref(0xC8, 0xCD, 0xD6);
 /// Orange accent (`#FF7B1D`) for selected states and small highlights.
@@ -41,6 +44,12 @@ pub const TEXT_COLOR: COLORREF = colorref(0xEC, 0xEE, 0xF2);
 pub const STATUS_BAR_COLOR: COLORREF = colorref(0x1F, 0x22, 0x28);
 /// Recessed input-field surface inside dialogs (`#14161A`).
 pub const FIELD_BACKGROUND_COLOR: COLORREF = colorref(0x14, 0x16, 0x1A);
+/// Raised input-field surface inside the find bar (`#292C32`).
+pub const FIELD_SURFACE_COLOR: COLORREF = colorref(0x29, 0x2C, 0x32);
+/// Subtle outline and button edge on raised find-bar surfaces (`#3A3F49`).
+pub const FIELD_BORDER_COLOR: COLORREF = colorref(0x3A, 0x3F, 0x49);
+/// Visible outline for unchecked custom check boxes (`#5A606C`).
+pub const CHECK_BORDER_COLOR: COLORREF = colorref(0x5A, 0x60, 0x6C);
 /// Neutral secondary button fill (`#282C34`).
 pub const BUTTON_COLOR: COLORREF = colorref(0x28, 0x2C, 0x34);
 /// Pressed secondary button fill (`#1E2128`).
@@ -118,6 +127,16 @@ pub fn color_field_control(hdc: HDC) {
     }
 }
 
+/// Configure a find-bar field's device context with light text on its raised surface.
+pub fn color_find_field_control(hdc: HDC) {
+    // SAFETY: hdc is a valid device context supplied by Windows while painting the find field.
+    unsafe {
+        SetTextColor(hdc, TEXT_COLOR);
+        SetBkColor(hdc, FIELD_SURFACE_COLOR);
+        let _ = SetBkMode(hdc, OPAQUE);
+    }
+}
+
 /// Configure a dialog label's device context with primary text on the dialog background.
 pub fn color_dialog_label(hdc: HDC) {
     // SAFETY: hdc is a valid device context supplied by Windows while painting the STATIC child.
@@ -156,6 +175,26 @@ pub fn apply_dark_control(hwnd: HWND) {
     let _ = unsafe { SetWindowTheme(hwnd, w!("DarkMode_Explorer"), PCWSTR::null()) };
 }
 
+pub fn enable_native_dark_controls() {
+    // SAFETY: uxtheme.dll is already loaded because the process imports SetWindowTheme.
+    // Ordinals 135 (SetPreferredAppMode) and 136 (FlushMenuThemes) are undocumented; when
+    // absent the popup menus keep the system theme. ForceDark (2) matches the dark-only UI.
+    let ordinal = |value: usize| windows::core::PCSTR(std::ptr::without_provenance(value));
+    unsafe {
+        let Ok(module) = GetModuleHandleW(w!("uxtheme.dll")) else {
+            return;
+        };
+        if let Some(set_mode) = GetProcAddress(module, ordinal(135)) {
+            let set_mode: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(set_mode);
+            let _ = set_mode(2);
+        }
+        if let Some(flush) = GetProcAddress(module, ordinal(136)) {
+            let flush: unsafe extern "system" fn() = std::mem::transmute(flush);
+            flush();
+        }
+    }
+}
+
 /// Request the native dark title bar on supported Windows versions.
 pub fn apply_dark_title_bar(hwnd: HWND) -> Result<(), Error> {
     set_immersive_dark_mode(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE).or_else(|_| {
@@ -183,8 +222,8 @@ fn set_immersive_dark_mode(hwnd: HWND, attribute: DWMWINDOWATTRIBUTE) -> Result<
 #[cfg(test)]
 mod tests {
     use super::{
-        colorref, ACCENT_COLOR, BACKGROUND_COLOR, BORDER_COLOR, MUTED_TEXT_COLOR, SURFACE_COLOR,
-        TEXT_COLOR,
+        colorref, ACCENT_COLOR, BACKGROUND_COLOR, BORDER_COLOR, CHECK_BORDER_COLOR,
+        FIELD_BORDER_COLOR, FIELD_SURFACE_COLOR, MUTED_TEXT_COLOR, SURFACE_COLOR, TEXT_COLOR,
     };
     use windows::Win32::Foundation::COLORREF;
 
@@ -196,6 +235,9 @@ mod tests {
         assert_eq!(MUTED_TEXT_COLOR, COLORREF(0xA39892));
         assert_eq!(ACCENT_COLOR, COLORREF(0x1D7BFF));
         assert_eq!(TEXT_COLOR, COLORREF(0xF2EEEC));
+        assert_eq!(FIELD_SURFACE_COLOR, COLORREF(0x322C29));
+        assert_eq!(FIELD_BORDER_COLOR, COLORREF(0x493F3A));
+        assert_eq!(CHECK_BORDER_COLOR, COLORREF(0x6C605A));
     }
 
     #[test]

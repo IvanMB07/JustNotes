@@ -34,11 +34,13 @@ Option 2. It is the only option that gives the requested look, and it keeps ever
 
 Option 2, approved. Implementation decisions made while building it:
 
-- The bar takes a strip of the client area between the tab row and the editor (height 36 px, or 64 px with the replace row). It does not paint over the text, so the editor is shorter while the bar is shown.
-- The bar's controls are children of the main window, not of a bar window. That way the existing colour handling for EDIT controls applies to the fields. Buttons keep the standard Windows look.
+- The bar takes a strip of the client area between the tab row and the editor (height 42 px, or 78 px with the replace row). It does not paint over the text while idle, so the editor is shorter while the bar is shown. The session search-history dropdown temporarily extends the panel over the editor and clips it with a window region to the bar plus dropdown, raising the panel above document EDIT siblings.
+- The bar is a purpose-built `JustNotesFindBar` child panel with its own double-buffered GDI painting (stock `DC_BRUSH`/`DC_PEN`, cached interface font from `WM_SETFONT`), so it adds no GDI objects per paint. It paints the unified surface, bottom separator, field surfaces and subtle borders, linear icons (magnifier, chevrons, close X) and hover/pressed/focus states. The two text fields remain native borderless `EDIT` children with cue banners, subclassed for keys; the non-text controls are lightweight custom hit-tested regions that forward `BN_CLICKED` to the main window so `handle_find_bar_button` is reused unchanged. Focus stays explicit and virtual across custom controls (Tab/Shift+Tab, Space/Enter, Esc) while keyboard focus on the panel keeps accelerators out.
+- Field surface uses the raised dark tone (#292C32), borders use #3A3F49 and checked options use the orange accent, keeping the existing dark identity instead of default Win32 push-button/checkbox chrome.
+- The search text remembers executed queries for the run of the application only (no settings or disk persistence), newest first, deduplicated, capped at 8 entries, shown through the chevron below the field and navigable with Up/Down/Enter/Esc or the mouse; an empty list shows the localized "No recent searches" message.
 - The document EDIT gets `ES_NOHIDESEL`, so the selected match stays highlighted while focus is in the bar.
-- While a bar field has focus, accelerators are not translated, so Ctrl+C, Ctrl+V and Ctrl+A act on the field. Enter, Shift+Enter, F3, Shift+F3, Esc, Ctrl+F and Ctrl+H are handled by the field itself.
-- Results are shown as a status label (`Not found`) instead of a message box.
+- While a bar field or the bar panel has focus, accelerators are not translated, so Ctrl+C, Ctrl+V and Ctrl+A act on the field. Enter, Shift+Enter, F3, Shift+F3, Esc, Ctrl+F and Ctrl+H are handled by the field itself.
+- Results are shown as a painted status message (`Not found`, replaced count) instead of a message box.
 - The modal dialog and its template code were removed, so there is one search interface.
-- Control ids 3001 to 3011 are used; recent-file menu ids are 2000 to 2009.
-- Icons are the characters ▾ ▴ ▼ ▲ ✕ in the default UI font, not the Segoe MDL2 glyph font. This keeps the change free of extra GDI resources.
+- Control ids 3001 to 3012 are used; recent-file menu ids are 2000 to 2009.
+- Icons use cached `Segoe Fluent Icons` glyphs (search, chevrons, close and check) sized with DPI, with the GDI line drawings kept only as a fallback if the icon font cannot be created. This avoids extra font files or graphical frameworks.

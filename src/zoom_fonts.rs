@@ -5,13 +5,15 @@ use std::ptr::null_mut;
 
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateFontIndirectW, DeleteDC, DeleteObject, GetTextFaceW, SelectObject,
-    DEFAULT_CHARSET, FW_BOLD, HDC, HFONT, HGDIOBJ, LOGFONTW, OUT_TT_PRECIS,
+    DEFAULT_CHARSET, FW_NORMAL, HDC, HFONT, HGDIOBJ, LOGFONTW, OUT_TT_PRECIS,
 };
 
 use crate::font::EditorFont;
 use crate::zoom::{scaled_font_height, DEFAULT_ZOOM};
 
-const BASE_FONT_HEIGHT: i32 = -13;
+/// Default editor face: Segoe UI at 11 pt (15 px at 96 DPI), the same regular weight at every zoom.
+const BASE_FONT_HEIGHT: i32 = -15;
+const BASE_FONT_FAMILY: &str = "Segoe UI";
 
 #[derive(Default)]
 pub struct ZoomFonts {
@@ -23,13 +25,10 @@ impl ZoomFonts {
         Self::default()
     }
 
-    /// Returns null only for the native EDIT font at 100%. All created fonts are owned by this
-    /// cache and remain alive until the editor controls have been destroyed.
+    /// Returns null only when a custom font family is unavailable at 100%, which keeps the native
+    /// EDIT font. All created fonts are owned by this cache and remain alive until the editor
+    /// controls have been destroyed.
     pub fn font_for(&mut self, percent: u16, profile: Option<EditorFont>) -> Result<HFONT, String> {
-        if percent == DEFAULT_ZOOM && profile.is_none() {
-            return Ok(HFONT(null_mut()));
-        }
-
         let key = (percent, profile);
         if let Some(&font) = self.fonts.get(&key) {
             return Ok(font);
@@ -125,12 +124,16 @@ fn custom_logfont(font: EditorFont) -> LOGFONTW {
 fn base_logfont() -> LOGFONTW {
     let mut logfont = LOGFONTW {
         lfHeight: BASE_FONT_HEIGHT,
-        lfWeight: FW_BOLD.0 as i32,
+        lfWeight: FW_NORMAL.0 as i32,
         lfCharSet: DEFAULT_CHARSET,
         lfOutPrecision: OUT_TT_PRECIS,
         ..LOGFONTW::default()
     };
-    for (slot, unit) in logfont.lfFaceName.iter_mut().zip("Tahoma".encode_utf16()) {
+    for (slot, unit) in logfont
+        .lfFaceName
+        .iter_mut()
+        .zip(BASE_FONT_FAMILY.encode_utf16())
+    {
         *slot = unit;
     }
     logfont
@@ -152,14 +155,33 @@ mod tests {
     use crate::zoom::DEFAULT_ZOOM;
     use std::ffi::c_void;
     use std::mem::size_of;
-    use windows::Win32::Graphics::Gdi::{GetObjectW, FW_BOLD};
+    use windows::Win32::Graphics::Gdi::{GetObjectW, FW_NORMAL};
+
+    fn logfont_of(font: windows::Win32::Graphics::Gdi::HFONT) -> LOGFONTW {
+        let mut logfont = LOGFONTW::default();
+        // SAFETY: `font` is a live cached HFONT and logfont is a writable output buffer.
+        let copied = unsafe {
+            GetObjectW(
+                HGDIOBJ(font.0),
+                size_of::<LOGFONTW>() as i32,
+                Some(&mut logfont as *mut LOGFONTW as *mut c_void),
+            )
+        };
+        assert_eq!(copied, size_of::<LOGFONTW>() as i32);
+        logfont
+    }
 
     #[test]
-    fn default_zoom_without_profile_uses_native_control_font() {
+    fn default_font_is_the_same_regular_face_at_every_zoom() {
         let mut fonts = ZoomFonts::new();
-        let font = fonts.font_for(DEFAULT_ZOOM, None).unwrap();
-        assert!(font.0.is_null());
-        assert!(fonts.fonts.is_empty());
+        let normal = fonts.font_for(DEFAULT_ZOOM, None).unwrap();
+        let enlarged = fonts.font_for(110, None).unwrap();
+        assert!(!normal.0.is_null());
+        let (normal, enlarged) = (logfont_of(normal), logfont_of(enlarged));
+        assert_eq!(normal.lfFaceName, enlarged.lfFaceName);
+        assert_eq!(normal.lfWeight, FW_NORMAL.0 as i32);
+        assert_eq!(enlarged.lfWeight, FW_NORMAL.0 as i32);
+        assert_eq!(normal.lfHeight, -15);
     }
 
     #[test]
@@ -179,8 +201,8 @@ mod tests {
             )
         };
         assert_eq!(copied, size_of::<LOGFONTW>() as i32);
-        assert_eq!(logfont.lfHeight, -14);
-        assert_eq!(logfont.lfWeight, FW_BOLD.0 as i32);
+        assert_eq!(logfont.lfHeight, -17);
+        assert_eq!(logfont.lfWeight, FW_NORMAL.0 as i32);
     }
 
     #[test]

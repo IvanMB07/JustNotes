@@ -316,14 +316,15 @@ Commands: Edit → Find... (Ctrl+F), Find Next (F3), Find Previous (Shift+F3), R
 - P3-F-M12: Esc in a bar field closes the bar and returns focus to the document; the editor text is not changed.
 - P3-F-M13: While focus is in a bar field, Ctrl+C, Ctrl+V and Ctrl+A act on the field, not on the document.
 - P3-F-M14: The bar keeps the match highlighted (ES_NOHIDESEL) while focus is in the bar.
-- P3-F-M15: The bar's buttons use the standard Windows look; the fields follow the dark theme. Record a screenshot and compare with the Notepad style in ADR-0011.
+- P3-F-M15: The bar uses the custom dark chrome: raised `#292C32` fields with subtle borders, magnifier and history chevron inside the search field, linear previous/next/expand/close icons, integrated custom check boxes and Replace buttons, and hover/pressed/focus states. Record screenshots at 600 px, 960 px and 150% DPI.
+- P3-F-M16: Tab and Shift+Tab move focus through the visible custom controls and fields with a visible focus indicator; Space or Enter activates the focused control; Esc closes the bar. When the replace row is collapsed, focus skips its controls.
+- P3-F-M17: The history chevron opens a dropdown with executed searches newest first (deduplicated, up to 8); Up/Down/Enter/Esc and mouse clicks select or dismiss; an empty list shows `No hay búsquedas recientes` / `No recent searches`. New tabs created after startup leave the dropdown visible when opened.
+- P3-F-M18: In Spanish and English the custom labels and placeholders fit without clipping at 600 px and 150% DPI.
 
 ### Known limitations (B6)
 
 - The EDIT control keeps only one undo step, so Replace All is undone as a whole, but any later edit replaces that undo step.
-- Tab does not move between the bar's fields and buttons; use the mouse or Enter.
-- The bar does not reflow below a narrow window width; controls are clipped.
-- Search text and options are kept in memory only and are not saved between sessions.
+- Search text and the search-history dropdown are kept in memory only for the run of the application and are not saved between sessions; the history list has no persisted settings.
 
 ### Commands to run on Windows
 
@@ -360,6 +361,7 @@ Two defaults are saved in `%LOCALAPPDATA%\JustNotes\settings.txt`: Word Wrap and
 - P3-S-M07: Replace the file with random bytes and start the application. It starts with word wrap off and zoom 100.
 - P3-S-M08: Make the folder read-only and press OK with a change. The dialog reports that the defaults could not be saved, but new tabs use the new values for this session.
 - P3-S-M09: Word wrap and zoom changed in one tab do not affect another tab.
+- P3-S-M10: Open Settings with `word_wrap=on` and `language=es` saved. Word wrap and Español show checked and English unchecked; clicking Word wrap and Español updates the check marks immediately, and OK saves `word_wrap=off` and `language=es` (or the clicked values). Verified on Windows 11 build 26300 with real mouse clicks and screenshots on 2026-12-24; `settings_checkbox_checked` covers the state mapping.
 
 ### Known limitations (settings)
 
@@ -376,6 +378,23 @@ cargo test --all-targets
 cargo check
 cargo build --release
 cargo run
+```
+
+## Native popup menus (File, Edit, View; ADR-0014)
+
+### Windows manual checks
+
+- P3-N-M01: With the app in the Windows dark theme, open File, Edit and View from the custom menu bar. The popup panels use the native dark surface with light labels, separators, accelerator column and submenu arrows instead of a white panel. Verified on Windows 11 build 26300 (A/B capture: white without `uxtheme` dark-mode request, dark with it) on 2026-12-24.
+- P3-N-M02: Keyboard mnemonics (`Alt`), arrow navigation, `Enter`, `Esc`, checked entries (Word Wrap/zoom), disabled entries and the Open Recent submenu still work on the native popups.
+- P3-N-M03: If the OS ignores the undocumented `uxtheme` entry points, menus stay usable with the system (light) theme; this fallback has not been exercised on an older Windows build here.
+
+### Commands to run on Windows
+
+```powershell
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test --all-targets
+cargo build --release
 ```
 
 ## Localization — document names and confirmation prompts
