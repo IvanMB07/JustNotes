@@ -187,10 +187,17 @@ pub fn run(initial_file: Option<PathBuf>) -> Result<(), String> {
         icon::destroy(application_icon);
         return Err(error);
     }
+    if let Err(error) = find_bar::register_class(hinstance) {
+        top_bar::unregister_classes(hinstance);
+        let _ = unsafe { UnregisterClassW(WINDOW_CLASS_NAME, hinstance) };
+        icon::destroy(application_icon);
+        return Err(error);
+    }
 
     let result = create_and_run_window(hinstance, initial_file);
 
     top_bar::unregister_classes(hinstance);
+    find_bar::unregister_class(hinstance);
 
     // SAFETY: The class was registered above; the message loop has finished, so no windows of
     // this class remain and the class can be safely unregistered.
@@ -2266,6 +2273,10 @@ fn set_find_status(hwnd: HWND, text: &str) {
     let _ = with_state(hwnd, |state| state.find_bar.set_status(text));
 }
 
+fn remember_search_in_bar(hwnd: HWND, query: &str) {
+    let _ = with_state(hwnd, |state| state.find_bar.remember_search(query));
+}
+
 fn search_options(search: &SearchFields) -> find::Options {
     find::Options {
         match_case: search.match_case,
@@ -2364,6 +2375,7 @@ fn find_in_active(hwnd: HWND, direction: Direction) {
     if search.find.is_empty() {
         return;
     }
+    remember_search_in_bar(hwnd, &search.find);
     let units = match edit_text_units(edit) {
         Ok(units) => units,
         Err(error) => {
@@ -2432,6 +2444,7 @@ fn replace_all_in_active(hwnd: HWND) {
     if search.find.is_empty() {
         return;
     }
+    remember_search_in_bar(hwnd, &search.find);
     let units = match edit_text_units(edit) {
         Ok(units) => units,
         Err(error) => {
