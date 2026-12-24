@@ -67,7 +67,7 @@ const STATUS_MIN: i32 = 110;
 const HISTORY_W: i32 = 28;
 const HISTORY_RIGHT_INSET: i32 = 2;
 const QUERY_ICON_AREA: i32 = 30;
-const FIELD_EDIT_INSET_Y: i32 = 3;
+const FIELD_EDIT_INSET_Y: i32 = 6;
 const REPLACE_SIDE_INSET: i32 = 10;
 const HISTORY_PAD: i32 = 4;
 const HISTORY_ITEM_H: i32 = 28;
@@ -451,11 +451,16 @@ mod tests {
             assert!(query_edit.left >= query.left + s(QUERY_ICON_AREA, dpi));
             assert!(query_edit.right <= layout.history.x);
             assert!(query_edit.top > query.top && query_edit.bottom < query.bottom);
+            assert_eq!(query_edit.top - query.top, query.bottom - query_edit.bottom);
 
             let replace = field_rect(layout.replace, 1, dpi);
             let replace_edit = replace_edit_rect(layout.replace, dpi);
             assert!(replace_edit.left > replace.left && replace_edit.right < replace.right);
             assert!(replace_edit.top > replace.top && replace_edit.bottom < replace.bottom);
+            assert_eq!(
+                replace_edit.top - replace.top,
+                replace.bottom - replace_edit.bottom
+            );
             assert_eq!(
                 control_rect(layout.close, 0, dpi).bottom - control_rect(layout.close, 0, dpi).top,
                 control_height(dpi)

@@ -66,7 +66,7 @@ const CHECKBOX_TEXT_GAP: i32 = 6;
 const POPUP_TEXT_PAD: i32 = 8;
 const ICON_ARM: i32 = 4;
 /// Pixel height at 96 DPI of the cached Fluent icon font.
-const ICON_GLYPH_HEIGHT: i32 = 16;
+const ICON_GLYPH_HEIGHT: i32 = 13;
 const SEARCH_GLYPH: char = '\u{E721}';
 const CHEVRON_UP_GLYPH: char = '\u{E70E}';
 const CHEVRON_DOWN_GLYPH: char = '\u{E70D}';
