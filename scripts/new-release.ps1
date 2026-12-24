@@ -1,12 +1,12 @@
-$ErrorActionPreference = "Stop"
-$ProgressPreference = "SilentlyContinue"
-
 param(
     [Parameter(Mandatory = $true)]
     [ValidatePattern('^\d+\.\d+\.\d+$')]
     [string]$Version,
     [string]$ReleaseDirectory = "$HOME\Documents\Ivan\Proyectos\JustNotes-Releases"
 )
+
+$ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
 
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $SourceExe = Join-Path $ProjectRoot "target\release\justnotes.exe"
