@@ -139,6 +139,8 @@ pub fn run(initial_file: Option<PathBuf>) -> Result<(), String> {
     if let Err(error) = association::set_app_user_model_id() {
         crate::trace::log(|| format!("AppUserModelID not set: {error}"));
     }
+    // Request dark native menus before any window or menu exists.
+    theme::enable_native_dark_controls();
     // SAFETY: A null module name requests the handle of the current executable module; the
     // returned HMODULE remains valid for the process lifetime and is not owned by the caller.
     let hinstance: HINSTANCE = unsafe { GetModuleHandleW(None) }

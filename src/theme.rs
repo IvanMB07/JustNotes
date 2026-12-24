@@ -12,6 +12,7 @@ use windows::Win32::Graphics::Gdi::{
     CreateSolidBrush, DeleteObject, FillRect, GetStockObject, SetBkColor, SetBkMode,
     SetDCBrushColor, SetTextColor, DC_BRUSH, HBRUSH, HDC, OPAQUE,
 };
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::UI::Controls::SetWindowTheme;
 
 /// Convert 8-bit RGB channels to a Win32 `COLORREF` (`0x00BBGGRR`).
@@ -172,6 +173,26 @@ pub fn apply_dark_control(hwnd: HWND) {
     // SAFETY: hwnd is a live child control on the UI thread. SetWindowTheme copies both
     // null-terminated theme strings during the call and does not retain their pointers.
     let _ = unsafe { SetWindowTheme(hwnd, w!("DarkMode_Explorer"), PCWSTR::null()) };
+}
+
+pub fn enable_native_dark_controls() {
+    // SAFETY: uxtheme.dll is already loaded because the process imports SetWindowTheme.
+    // Ordinals 135 (SetPreferredAppMode) and 136 (FlushMenuThemes) are undocumented; when
+    // absent the popup menus keep the system theme. ForceDark (2) matches the dark-only UI.
+    let ordinal = |value: usize| windows::core::PCSTR(std::ptr::without_provenance(value));
+    unsafe {
+        let Ok(module) = GetModuleHandleW(w!("uxtheme.dll")) else {
+            return;
+        };
+        if let Some(set_mode) = GetProcAddress(module, ordinal(135)) {
+            let set_mode: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(set_mode);
+            let _ = set_mode(2);
+        }
+        if let Some(flush) = GetProcAddress(module, ordinal(136)) {
+            let flush: unsafe extern "system" fn() = std::mem::transmute(flush);
+            flush();
+        }
+    }
 }
 
 /// Request the native dark title bar on supported Windows versions.
