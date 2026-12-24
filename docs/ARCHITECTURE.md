@@ -63,10 +63,10 @@ Associates each DocumentId with its EDIT HWND and supports lookup in both direct
 - Writes use a temporary file in the destination directory and replace the target after writing/syncing.
 
 ### Dialogs and localization — `src/dialogs.rs`, `src/i18n.rs`
-Contains native/common file dialogs and application-owned dialog flows, including settings, font selection, confirmations and errors. Application-owned strings are resolved through the English/Spanish localization layer. System-provided file dialogs and message-box button captions can still follow Windows styling/language behavior.
+Contains native/common file dialogs and application-owned dialog flows, including settings, font selection, confirmations and errors. Application-owned strings are resolved through the English/Spanish localization layer. System-provided file dialogs and message-box button captions can still follow Windows styling/language behavior. Ownerdraw checkboxes in the Settings dialog derive their checked rendering from the dialog's draft state (ownerdraw buttons discard `BM_SETCHECK`) and only react to `BN_CLICKED` notifications.
 
 ### Menus and commands — `src/menu.rs`
-Defines stable command identifiers, native menus and keyboard accelerators. Redo remains unavailable because the classic Win32 EDIT control does not provide redo.
+Defines stable command identifiers, native menus and keyboard accelerators. Redo remains unavailable because the classic Win32 EDIT control does not provide redo. Popup menus stay native and are darkened process-wide at startup by `theme::enable_native_dark_controls()` using undocumented `uxtheme` ordinals as a best-effort request (ADR-0014); if unavailable, menus fall back to the system theme.
 
 ### Settings and recent files — `src/settings.rs`, `src/recent.rs`
 Persist supported preferences and recent-file history under the user's local application data. Settings include the application language and defaults such as Word Wrap/zoom for new documents, plus font-related configuration where supported by the current implementation. Recent history is bounded and ordered newest-first.
@@ -75,7 +75,7 @@ Persist supported preferences and recent-file history under the user's local app
 Builds the per-user registry write plan for JustNotes' `.txt` ProgID, `Applications` entry, `OpenWithProgids` flag, capability registration and AppUserModelID. Applies the writes under `HKCU\Software`, notifies the shell with `SHChangeNotify`, sets the process AppUserModelID and opens `ms-settings:defaultapps?registeredAppUser=JustNotes`. It never writes the `.txt` default value or `UserChoice`; Windows requires the user to confirm the default in Settings (ADR-0013).
 
 ### Theme and resources — `src/theme.rs`
-Centralizes the palette and owned GDI brush resources. The palette baseline is background `#191B20`, text `#ECEEF2`, accent `#FF7B1D`. DWM/system surfaces can fall back to Windows-managed rendering.
+Centralizes the palette and owned GDI brush resources. The palette baseline is background `#191B20`, text `#ECEEF2`, accent `#FF7B1D`. DWM/system surfaces can fall back to Windows-managed rendering. Native popup menus request the dark system theme process-wide at startup (ADR-0014).
 
 ### Other modules
 

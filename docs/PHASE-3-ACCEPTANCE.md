@@ -361,6 +361,7 @@ Two defaults are saved in `%LOCALAPPDATA%\JustNotes\settings.txt`: Word Wrap and
 - P3-S-M07: Replace the file with random bytes and start the application. It starts with word wrap off and zoom 100.
 - P3-S-M08: Make the folder read-only and press OK with a change. The dialog reports that the defaults could not be saved, but new tabs use the new values for this session.
 - P3-S-M09: Word wrap and zoom changed in one tab do not affect another tab.
+- P3-S-M10: Open Settings with `word_wrap=on` and `language=es` saved. Word wrap and Español show checked and English unchecked; clicking Word wrap and Español updates the check marks immediately, and OK saves `word_wrap=off` and `language=es` (or the clicked values). Verified on Windows 11 build 26300 with real mouse clicks and screenshots on 2026-12-24; `settings_checkbox_checked` covers the state mapping.
 
 ### Known limitations (settings)
 
@@ -377,6 +378,23 @@ cargo test --all-targets
 cargo check
 cargo build --release
 cargo run
+```
+
+## Native popup menus (File, Edit, View; ADR-0014)
+
+### Windows manual checks
+
+- P3-N-M01: With the app in the Windows dark theme, open File, Edit and View from the custom menu bar. The popup panels use the native dark surface with light labels, separators, accelerator column and submenu arrows instead of a white panel. Verified on Windows 11 build 26300 (A/B capture: white without `uxtheme` dark-mode request, dark with it) on 2026-12-24.
+- P3-N-M02: Keyboard mnemonics (`Alt`), arrow navigation, `Enter`, `Esc`, checked entries (Word Wrap/zoom), disabled entries and the Open Recent submenu still work on the native popups.
+- P3-N-M03: If the OS ignores the undocumented `uxtheme` entry points, menus stay usable with the system (light) theme; this fallback has not been exercised on an older Windows build here.
+
+### Commands to run on Windows
+
+```powershell
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test --all-targets
+cargo build --release
 ```
 
 ## Localization — document names and confirmation prompts
