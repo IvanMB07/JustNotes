@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Semantic version to publish (for example 1.3.1)"
+        description: "Semantic version to publish (for example 1.2.1)"
         required: true
         type: string
         default: "1.2.1"
@@ -35,7 +35,7 @@ concurrency:
 
 jobs:
   release:
-    name: Validate, build and publish
+    name: Build and publish
     if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     env:
@@ -44,10 +44,10 @@ jobs:
       RELEASE_NOTES: ${{ inputs.release_notes }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Checkout main
+      - name: Checkout exact dispatched commit
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
       - name: Validate release request
@@ -57,39 +57,63 @@ jobs:
             throw "Version must use semantic version format X.Y.Z."
           }
 
-          $tag = "v$env:VERSION"
-          $existingTag = git ls-remote --tags origin "refs/tags/$tag"
-          if ($LASTEXITCODE -eq 0 -and $existingTag) {
-            throw "Tag $tag already exists. Choose a new version."
-          }
-
           if ([string]::IsNullOrWhiteSpace($env:RELEASE_NOTES)) {
             throw "Release notes are required."
           }
 
+          $tag = "v$env:VERSION"
+          $existingTag = git ls-remote --tags origin "refs/tags/$tag"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Unable to check whether tag $tag already exists."
+          }
+          if ($existingTag) {
+            throw "Tag $tag already exists. Choose a new version."
+          }
+
           "Validated release request for $tag."
+
+      - name: Verify CI passed for this exact commit
+        shell: pwsh
+        run: |
+          $commit = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $commit) {
+            throw "Unable to determine the checked-out commit."
+          }
+
+          $checksJson = gh api "repos/$env:GITHUB_REPOSITORY/commits/$commit/check-runs?per_page=100"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Unable to retrieve CI checks for commit $commit."
+          }
+          $checks = $checksJson | ConvertFrom-Json
+
+          $requiredChecks = @(
+            "Validate repository foundation",
+            "Rust validation (Windows x64)"
+          )
+
+          foreach ($name in $requiredChecks) {
+            $passed = @(
+              $checks.check_runs | Where-Object {
+                $_.name -eq $name -and
+                $_.app.slug -eq "github-actions" -and
+                $_.status -eq "completed" -and
+                $_.conclusion -eq "success"
+              }
+            )
+            if ($passed.Count -eq 0) {
+              throw "Required CI check '$name' has not succeeded for commit $commit. Run Windows CI on main and retry the release."
+            }
+            Write-Host "Verified '$name' for $commit."
+          }
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable
           targets: x86_64-pc-windows-msvc
-          components: rustfmt, clippy
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
-
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-
-      - name: Run Clippy
-        run: cargo clippy --all-targets -- -D warnings
-
-      - name: Run tests
-        run: cargo test --all-targets
-
-      - name: Check compilation
-        run: cargo check
 
       - name: Build release executable
         run: cargo build --release
@@ -104,14 +128,20 @@ jobs:
 
           $releaseName = "JustNotes-$env:VERSION-windows-x64.exe"
           $releaseExe = Join-Path $env:RUNNER_TEMP $releaseName
-          Copy-Item -LiteralPath $exe -Destination $releaseExe
+          Copy-Item -LiteralPath $exe -Destination $releaseExe -Force
 
           $hash = (Get-FileHash -LiteralPath $releaseExe -Algorithm SHA256).Hash
           $checksumPath = "$releaseExe.sha256"
           Set-Content -LiteralPath $checksumPath -Value "$hash  $releaseName" -Encoding ascii
 
           $notesPath = Join-Path $env:RUNNER_TEMP "release-notes.md"
-          $notes = $env:RELEASE_NOTES.TrimEnd() + "`n`n### SHA-256`n`n```text`n$hash`n```"
+          $notes = @(
+            $env:RELEASE_NOTES.TrimEnd()
+            ""
+            "### SHA-256"
+            ""
+            "SHA-256: $hash"
+          ) -join "`n"
           Set-Content -LiteralPath $notesPath -Value $notes -Encoding utf8
 
           "RELEASE_EXE=$releaseExe" >> $env:GITHUB_ENV
@@ -132,7 +162,7 @@ jobs:
         shell: pwsh
         run: |
           $tag = "v$env:VERSION"
-          gh release create $tag $env:RELEASE_EXE $env:RELEASE_CHECKSUM --title "JustNotes $env:VERSION" --notes-file $env:RELEASE_NOTES_FILE --target main
+          gh release create $tag $env:RELEASE_EXE $env:RELEASE_CHECKSUM --title "JustNotes $env:VERSION" --notes-file $env:RELEASE_NOTES_FILE --target $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) {
             throw "GitHub release creation failed."
           }
@@ -154,13 +184,18 @@ jobs:
 
           $oldReleases = @($stable | Select-Object -Skip 2)
           foreach ($release in $oldReleases) {
-            foreach ($asset in @($release.assets)) {
+            $managedAssets = @(
+              $release.assets | Where-Object {
+                $_.name -match '^JustNotes-.*-windows-x64\.exe(?:\.sha256)?$'
+              }
+            )
+            foreach ($asset in $managedAssets) {
               gh api --method DELETE "repos/$env:GITHUB_REPOSITORY/releases/assets/$($asset.id)"
               if ($LASTEXITCODE -ne 0) {
                 throw "Failed to delete old release asset $($asset.name)."
               }
-              Write-Host "Removed old binary asset: $($asset.name)"
+              Write-Host "Removed old JustNotes asset: $($asset.name)"
             }
           }
 
-          Write-Host "Kept executable assets for the two newest stable releases."
+          Write-Host "Kept JustNotes executable assets for the two newest stable releases."
