@@ -2,7 +2,7 @@ name: Windows CI
 
 on:
   push:
-    branches: [main, develop, 'feature/**', 'release/**']
+    branches: [main]
   pull_request:
     branches: [main, develop]
   workflow_dispatch:
@@ -60,9 +60,6 @@ jobs:
 
       - name: Run tests
         run: cargo test --all-targets
-
-      - name: Check compilation
-        run: cargo check
 
       - name: Build release
         run: cargo build --release
