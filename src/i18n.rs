@@ -206,8 +206,8 @@ pub const fn text(language: Language, key: Text) -> &'static str {
         (Language::Spanish, Text::ApplicationLanguage) => "Idioma de la aplicación:",
         (Language::English, Text::SystemFont) => "System font",
         (Language::Spanish, Text::SystemFont) => "Fuente del sistema",
-        (Language::English, Text::AboutMessage) => "A lightweight native Windows text editor.",
-        (Language::Spanish, Text::AboutMessage) => "Un editor de texto nativo de Windows, ligero.",
+        (Language::English, Text::AboutMessage) => "JustNotes is a lightweight native Windows plain-text editor built with Rust and the Win32 API. It provides a focused workspace for everyday writing, with tabbed documents, familiar file operations, search and replace, and practical editing tools. Its interface uses native Windows controls and is designed to stay simple, responsive and efficient.",
+        (Language::Spanish, Text::AboutMessage) => "JustNotes es un editor de texto plano ligero y nativo de Windows, desarrollado con Rust y la API Win32. Ofrece un espacio de trabajo sencillo para escribir a diario, con documentos en pestañas, operaciones habituales con archivos, búsqueda y reemplazo y herramientas prácticas de edición. Su interfaz utiliza controles nativos de Windows y está diseñada para ser clara, ágil y eficiente.",
         (Language::English, Text::DefaultAppRegistered) => {
             "JustNotes is now registered for .txt files. In the Windows Settings page that opens, select JustNotes as the default for .txt."
         }

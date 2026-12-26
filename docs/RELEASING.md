@@ -1,31 +1,43 @@
 # JustNotes release and local update workflow
 
-## Prepare a release
+## Publish a stable release
 
-From the repository root in PowerShell:
+Stable releases are created through GitHub Actions. The release workflow is intentionally manual and can publish only from `main`.
 
-```powershell
-.\scripts\new-release.ps1 -Version "1.2.0"
-```
+1. Finish development and merge the tested changes into `main`.
+2. Confirm that the normal CI workflow has passed for the intended `main` commit.
+3. Open **GitHub → Actions → Create JustNotes Release**.
+4. Select the `main` branch, enter a new semantic version (`X.Y.Z`) and provide release notes using the established JustNotes format.
+5. Run the workflow.
 
-The script requires a semantic version, checks that JustNotes is closed and the Git working tree is clean, runs `cargo clean`, then runs the existing `scripts/validate.ps1` sequence (formatting, Clippy, tests, Cargo check and release build). It copies `target\release\justnotes.exe` to the release directory as `JustNotes-X.Y.Z-windows-x64.exe` and prints its size and SHA-256 checksum.
+The workflow checks the version and confirms that its tag does not already exist. It then runs formatting, Clippy, tests, Cargo check and an optimized Windows x64 release build. The supplied version is injected into the executable and displayed by the About dialog; no manual source edit is required for each release.
 
-Default release directory: `%USERPROFILE%\Documents\Ivan\Proyectos\JustNotes-Releases`.
+After successful validation, the workflow creates the `vX.Y.Z` tag and the `JustNotes X.Y.Z` GitHub Release, attaches the standalone executable and a SHA-256 checksum file, and appends the executable's SHA-256 value to the release notes.
 
-Optional custom directory:
+The workflow also uploads a short-lived Actions artifact for troubleshooting. It expires after seven days.
 
-```powershell
-.\scripts\new-release.ps1 -Version "1.2.0" -ReleaseDirectory "D:\Releases\JustNotes"
-```
+## Release asset retention
 
-The script prepares the artifact only. It does not create a Git tag, publish a GitHub release or upload the executable. Create the GitHub release with tag `vX.Y.Z`, target `main`, and attach the generated executable manually.
+After publishing a stable release, the workflow keeps executable/checksum assets attached to the two newest non-draft, non-prerelease releases. Assets attached to older stable releases are deleted.
+
+Older release pages, descriptions and Git tags remain available as history. GitHub's automatically generated source archives are not managed by this cleanup step.
+
+## Version displayed in the About dialog
+
+The About dialog reads the build-time `JUSTNOTES_VERSION` value. The release workflow sets it from the version input, so the published executable displays the same version as its GitHub Release and tag.
+
+Local development builds fall back to the Cargo package version when `JUSTNOTES_VERSION` is not set. This fallback is intended for development builds; use the release workflow for published binaries.
 
 ## Update the local installation
 
-After preparing or downloading the matching executable:
+After the GitHub release has been published, download its `JustNotes-X.Y.Z-windows-x64.exe` asset into the default release directory:
+
+`%USERPROFILE%\Documents\Ivan\Proyectos\JustNotes-Releases`
+
+Then run the updater from the repository root in PowerShell:
 
 ```powershell
-.\scripts\update-local.ps1 -Version "1.2.0"
+.\scripts\update-local.ps1 -Version "X.Y.Z"
 ```
 
 The updater checks that the release artifact and existing installation exist, refuses to run while JustNotes is open, creates a timestamped backup, replaces the installed executable and verifies the copy using SHA-256. If copying or verification fails, it restores the backup. It then offers to launch the updated application.
@@ -34,23 +46,18 @@ Default installation directory: `%LOCALAPPDATA%\Programs\JustNotes`.
 
 Both directories can be overridden using `-ReleaseDirectory` and `-InstallDirectory` respectively.
 
-## Recommended sequence
+## Local release builder
 
-1. Finish development and integrate the intended changes.
-2. Confirm the intended stable commit is on `main` and CI has passed.
-3. Run `new-release.ps1` from that clean checkout.
-4. Create the GitHub release using tag `vX.Y.Z`, targeting `main`.
-5. Attach the generated executable and include the printed SHA-256 in the release notes.
-6. Run `update-local.ps1` with the same version.
-7. Launch JustNotes and perform a brief manual smoke test.
+`scripts/new-release.ps1` remains available as a local fallback. It cleans the Rust build output, runs the local validation sequence and prepares the executable and SHA-256 in the release directory. It does not publish a GitHub Release.
 
-## Versioning note
-
-The scripts use the supplied release version for the tag convention and artifact filename. The current Cargo package version in `Cargo.toml` is separate and is not modified by these scripts. If the project adopts a single source of truth for application versioning, update this workflow and the application version metadata together.
+For normal releases, prefer the GitHub Actions workflow so that the published executable is built from the selected `main` commit in a clean Windows runner.
 
 ## Safety and scope
 
-- `cargo clean` removes Rust build output under `target`; it does not remove source files or user documents.
-- Release artifacts are stored outside the repository by default.
-- The updater replaces only the installed executable, not user documents or application settings.
+- The release workflow is manual; ordinary pushes and pull requests do not publish releases.
+- The release job is restricted to `main` and serializes release runs.
+- A failed validation prevents release creation and asset cleanup.
+- The release workflow does not modify or commit `Cargo.toml`.
+- Release asset cleanup deletes binaries/checksum attachments only; it does not delete release metadata or tags.
+- The local updater replaces only the installed executable, not user documents or application settings.
 - Timestamped executable backups are retained in the installation directory and can be removed manually after testing.
