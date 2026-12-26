@@ -1,4 +1,3 @@
-
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
@@ -38,10 +37,6 @@ $Steps = @(
     @{
         Name = "Tests"
         Run  = { cargo test --all-targets }
-    },
-    @{
-        Name = "Cargo Check"
-        Run  = { cargo check }
     },
     @{
         Name = "Release Build"
