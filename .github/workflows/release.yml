@@ -7,13 +7,13 @@ on:
         description: "Semantic version to publish (for example 1.3.1)"
         required: true
         type: string
-        default: "1.3.1"
+        default: "1.2.1"
       release_notes:
         description: "Release notes in the established JustNotes format"
         required: true
         type: string
         default: |
-          This release improves the application information shown in the About dialog and introduces an automated GitHub release pipeline.
+          This release updates the About dialog with a fuller description of JustNotes and introduces an automated GitHub release process.
 
           ### What's new
 
