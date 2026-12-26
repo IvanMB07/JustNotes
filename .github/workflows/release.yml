@@ -53,7 +53,7 @@ jobs:
       - name: Validate release request
         shell: pwsh
         run: |
-          if ($env:VERSION -notmatch '^\\d+\\.\\d+\\.\\d+$') {
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') {
             throw "Version must use semantic version format X.Y.Z."
           }
 
@@ -97,7 +97,7 @@ jobs:
       - name: Prepare release files
         shell: pwsh
         run: |
-          $exe = Join-Path $env:GITHUB_WORKSPACE "target\\release\\justnotes.exe"
+          $exe = Join-Path $env:GITHUB_WORKSPACE "target\release\justnotes.exe"
           if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
             throw "Release executable was not produced."
           }
