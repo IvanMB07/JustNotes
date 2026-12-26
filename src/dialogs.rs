@@ -164,7 +164,7 @@ pub fn show_about(owner: HWND, language: Language) {
     let title = i18n::text(language, Text::About).replace('&', "");
     let message = format!(
         "JustNotes\nVersion {}\n\n{}",
-        env!("CARGO_PKG_VERSION"),
+        env!("JUSTNOTES_VERSION"),
         i18n::text(language, Text::AboutMessage)
     );
     show_info(owner, &title, &message, language);
