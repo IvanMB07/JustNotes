@@ -933,12 +933,16 @@ unsafe extern "system" fn message_dialog_proc(
 
 /// Show the native Open dialog; Ok(None) means the user cancelled.
 pub fn choose_open_file(owner: HWND, language: Language) -> Result<Option<PathBuf>, String> {
-    choose_file(owner, false, language)
+    choose_file(owner, false, language, None)
 }
 
 /// Show the native Save As dialog; Ok(None) means the user cancelled.
-pub fn choose_save_file(owner: HWND, language: Language) -> Result<Option<PathBuf>, String> {
-    choose_file(owner, true, language)
+pub fn choose_save_file(
+    owner: HWND,
+    language: Language,
+    suggested_name: Option<&str>,
+) -> Result<Option<PathBuf>, String> {
+    choose_file(owner, true, language, suggested_name)
 }
 
 fn file_dialog_title(save: bool, language: Language) -> String {
@@ -956,8 +960,19 @@ fn file_dialog_filter(language: Language) -> String {
     )
 }
 
-fn choose_file(owner: HWND, save: bool, language: Language) -> Result<Option<PathBuf>, String> {
+fn choose_file(
+    owner: HWND,
+    save: bool,
+    language: Language,
+    suggested_name: Option<&str>,
+) -> Result<Option<PathBuf>, String> {
     let mut buffer = vec![0u16; DIALOG_FILE_BUFFER_LEN];
+    if let Some(name) = suggested_name {
+        let initial = name.encode_utf16().take(DIALOG_FILE_BUFFER_LEN - 1);
+        for (slot, unit) in buffer.iter_mut().zip(initial) {
+            *slot = unit;
+        }
+    }
     let filter = file_dialog_filter(language);
     let filter_wide = filter
         .encode_utf16()

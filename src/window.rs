@@ -17,12 +17,15 @@ use windows::Win32::Graphics::Gdi::{
     DEFAULT_GUI_FONT, HBRUSH, HDC, HGDIOBJ, PAINTSTRUCT, TEXTMETRICW,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::UI::Controls::{
-    ShowScrollBar, EM_EMPTYUNDOBUFFER, EM_GETLINECOUNT, EM_GETMODIFY, EM_GETRECT, EM_GETSEL,
-    EM_REPLACESEL, EM_SCROLLCARET, EM_SETMARGINS, EM_SETMODIFY, EM_SETSEL,
+    ShowScrollBar, EM_CHARFROMPOS, EM_EMPTYUNDOBUFFER, EM_GETLINECOUNT, EM_GETMODIFY, EM_GETRECT,
+    EM_GETSEL, EM_REPLACESEL, EM_SCROLLCARET, EM_SETMODIFY, EM_SETRECT, EM_SETSEL,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetDoubleClickTime, GetFocus, SetFocus, VK_BACK, VK_RETURN,
+};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
@@ -33,14 +36,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL,
     ES_LEFT, ES_MULTILINE, ES_NOHIDESEL, ES_WANTRETURN, GCLP_HBRBACKGROUND, GWLP_USERDATA,
     GWL_STYLE, HMENU, HTCLOSE, HTMAXBUTTON, HTMINBUTTON, IDC_ARROW, MSG, NCCALCSIZE_PARAMS,
-    SB_VERT, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME, SWP_NOACTIVATE, SWP_NOZORDER,
-    SW_HIDE, SW_SHOWMAXIMIZED, SW_SHOWNORMAL, TPM_LEFTALIGN, TPM_TOPALIGN, WINDOWPLACEMENT,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_COPY, WM_CTLCOLOREDIT,
-    WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_DPICHANGED, WM_GETFONT, WM_GETTEXT, WM_GETTEXTLENGTH,
-    WM_KEYDOWN, WM_KEYUP, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST,
-    WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_PAINT, WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT,
-    WM_SIZE, WM_SYSCHAR, WM_SYSCOMMAND, WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD,
-    WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
+    SB_VERT, SM_CXDOUBLECLK, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYDOUBLECLK, SM_CYSIZEFRAME,
+    SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_SHOWMAXIMIZED, SW_SHOWNORMAL, TPM_LEFTALIGN,
+    TPM_TOPALIGN, WINDOWPLACEMENT, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CHAR, WM_CLOSE, WM_COMMAND,
+    WM_COPY, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_CUT, WM_DESTROY, WM_DPICHANGED, WM_GETFONT,
+    WM_GETTEXT, WM_GETTEXTLENGTH, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN,
+    WM_NCLBUTTONUP, WM_PAINT, WM_PASTE, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WM_SIZE, WM_SYSCHAR,
+    WM_SYSCOMMAND, WM_UNDO, WNDCLASSEXW, WNDCLASS_STYLES, WS_CHILD, WS_HSCROLL,
+    WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
 };
 
 use crate::app::{confirm_modified_document, AppState};
@@ -97,6 +101,41 @@ const EDIT_STYLE: u32 = WS_CHILD.0
     | ES_NOHIDESEL as u32
     | ES_WANTRETURN as u32;
 
+/// Consecutive left-button clicks on one EDIT control, using the system double-click limit.
+#[derive(Debug, Clone, Copy, Default)]
+struct ClickSequence {
+    edit: usize,
+    count: u32,
+    time: u32,
+    x: i32,
+    y: i32,
+}
+
+impl ClickSequence {
+    fn record(
+        &mut self,
+        edit: usize,
+        (x, y): (i32, i32),
+        now: u32,
+        double_click_ms: u32,
+        (width, height): (i32, i32),
+    ) -> u32 {
+        let same_target = self.edit == edit;
+        let in_time = self.count > 0 && now.wrapping_sub(self.time) <= double_click_ms;
+        let in_place = (x - self.x).abs() <= width && (y - self.y).abs() <= height;
+        self.count = if same_target && in_time && in_place {
+            self.count.saturating_add(1)
+        } else {
+            1
+        };
+        self.edit = edit;
+        self.time = now;
+        self.x = x;
+        self.y = y;
+        self.count
+    }
+}
+
 struct WindowState {
     app: AppState,
     tabs: TabsState,
@@ -105,6 +144,7 @@ struct WindowState {
     status_bar_left_hwnd: HWND,
     status_bar_right_hwnd: HWND,
     suppress_change: bool,
+    click_sequence: ClickSequence,
     /// Open Recent history. Kept separate from documents (Phase 3, Open Recent).
     recent: RecentFiles,
     /// Where the history is saved; `None` when LOCALAPPDATA is unavailable.
@@ -449,6 +489,7 @@ fn setup_window(
             status_bar_left_hwnd,
             status_bar_right_hwnd,
             suppress_change: false,
+            click_sequence: ClickSequence::default(),
             recent,
             recent_path,
             settings_path,
@@ -542,23 +583,136 @@ fn create_edit_control(
 
 /// Logical horizontal padding between the window edge and the text, at 96 DPI.
 const EDITOR_SIDE_MARGIN: i32 = 14;
+/// Logical top and bottom text inset inside the EDIT control, at 96 DPI.
+const EDITOR_VERTICAL_MARGIN: i32 = 10;
 
-/// Give the text some air on both sides instead of touching the window edge.
+/// Text formatting rectangle for an editor of `width` x `height` pixels, inset for `dpi`.
+fn editor_text_rect(width: i32, height: i32, dpi: u32) -> RECT {
+    let width = width.max(0);
+    let height = height.max(0);
+    let horizontal = scale_for_dpi(EDITOR_SIDE_MARGIN, dpi).min(width / 2);
+    let vertical = scale_for_dpi(EDITOR_VERTICAL_MARGIN, dpi).min(height / 2);
+    RECT {
+        left: horizontal,
+        top: vertical,
+        right: width - horizontal,
+        bottom: height - vertical,
+    }
+}
+
+/// Give the text an inset on all four sides instead of touching the control edges.
 fn set_editor_margins(parent: HWND, edit: HWND) {
-    let margin = dpi_scale(parent, EDITOR_SIDE_MARGIN) as isize;
-    // SAFETY: `edit` is a live EDIT control. EM_SETMARGINS takes the flags in wParam and the
-    // left margin in the low word and the right margin in the high word of lParam; no pointers.
+    let mut client = RECT::default();
+    // SAFETY: `edit` is a live EDIT control and `client` is a writable RECT for this call.
+    if unsafe { GetClientRect(edit, &mut client) }.is_err() {
+        return;
+    }
+    // SAFETY: `parent` is the live main window with the DPI context used by the editor.
+    let dpi = unsafe { GetDpiForWindow(parent) };
+    let mut rect = editor_text_rect(client.right - client.left, client.bottom - client.top, dpi);
+    rect.left += client.left;
+    rect.top += client.top;
+    rect.right += client.left;
+    rect.bottom += client.top;
+    // SAFETY: `edit` is a live multiline EDIT control and `rect` is a readable RECT living for
+    // the synchronous EM_SETRECT call, which only reads it while redrawing the text.
     let _ = unsafe {
         SendMessageW(
             edit,
-            EM_SETMARGINS,
-            WPARAM(0x0003),
-            LPARAM(margin | (margin << 16)),
+            EM_SETRECT,
+            WPARAM(0),
+            LPARAM(&rect as *const RECT as isize),
         )
     };
 }
 
-/// Re-apply the DPI-scaled horizontal text inset to every open editor.
+/// Logical line containing `char_index`: from line start through its terminator, never into the
+/// next line. CRLF counts as one terminator; a final line without a break ends at the text end.
+fn logical_line_range(text: &[u16], char_index: usize) -> (usize, usize) {
+    let len = text.len();
+    let mut anchor = char_index.min(len);
+    // A click on the LF half of CRLF belongs to the line that CRLF terminates.
+    if anchor > 0
+        && anchor < len
+        && text[anchor] == b'\n' as u16
+        && text[anchor - 1] == b'\r' as u16
+    {
+        anchor -= 1;
+    }
+    let mut start = anchor;
+    while start > 0 && text[start - 1] != b'\n' as u16 && text[start - 1] != b'\r' as u16 {
+        start -= 1;
+    }
+    let mut content_end = start;
+    while content_end < len
+        && text[content_end] != b'\n' as u16
+        && text[content_end] != b'\r' as u16
+    {
+        content_end += 1;
+    }
+    let end = if content_end >= len {
+        len
+    } else if text[content_end] == b'\r' as u16
+        && content_end + 1 < len
+        && text[content_end + 1] == b'\n' as u16
+    {
+        content_end + 2
+    } else {
+        content_end + 1
+    };
+    (start, end)
+}
+
+/// Unpack client coordinates from the mouse message `lParam`.
+fn mouse_client_point(lparam: LPARAM) -> (i32, i32) {
+    let raw = lparam.0 as u32;
+    (
+        (raw & 0xFFFF) as u16 as i16 as i32,
+        (raw >> 16) as u16 as i16 as i32,
+    )
+}
+
+/// Count a press on `edit` and report whether it completes a triple click.
+fn is_triple_click(main_hwnd: HWND, edit: HWND, lparam: LPARAM) -> bool {
+    let (x, y) = mouse_client_point(lparam);
+    // SAFETY: `edit` is live and GetSystemMetricsForDpi/GetDoubleClickTime/GetTickCount take no
+    // pointers; the metric names are system constants.
+    let (width, height, now, double_click_ms) = unsafe {
+        let dpi = GetDpiForWindow(edit);
+        (
+            GetSystemMetricsForDpi(SM_CXDOUBLECLK, dpi),
+            GetSystemMetricsForDpi(SM_CYDOUBLECLK, dpi),
+            GetTickCount(),
+            GetDoubleClickTime(),
+        )
+    };
+    with_state(main_hwnd, |state| {
+        state.click_sequence.record(
+            edit.0 as usize,
+            (x, y),
+            now,
+            double_click_ms,
+            (width, height),
+        )
+    })
+    .unwrap_or(0)
+        >= 3
+}
+
+/// Replace the editor selection with the logical line under the click position.
+fn select_clicked_line(edit: HWND, lparam: LPARAM) {
+    // SAFETY: `edit` is live; EM_CHARFROMPOS takes packed client x/y in lParam and no pointers.
+    let encoded = unsafe { SendMessageW(edit, EM_CHARFROMPOS, WPARAM(0), lparam) };
+    let char_index = (encoded.0 as usize) & 0xFFFF;
+    let Ok(text) = edit_text_units(edit) else {
+        return;
+    };
+    let (start, end) = logical_line_range(&text, char_index);
+    // SAFETY: `edit` is live and EM_SETSEL takes integer character indices synchronously.
+    let _ = unsafe { SendMessageW(edit, EM_SETSEL, WPARAM(start), LPARAM(end as isize)) };
+}
+
+/// Re-apply the DPI-scaled text insets to every open editor.
 fn refresh_editor_margins(hwnd: HWND) {
     let edits = with_state(hwnd, |state| {
         state
@@ -574,6 +728,111 @@ fn refresh_editor_margins(hwnd: HWND) {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ListMarker {
+    Bullet,
+    Number { value: u64, length: usize },
+}
+
+fn line_start(text: &[u16], caret: usize) -> usize {
+    let mut start = caret.min(text.len());
+    while start > 0 && text[start - 1] != b'\r' as u16 && text[start - 1] != b'\n' as u16 {
+        start -= 1;
+    }
+    start
+}
+
+fn line_end(text: &[u16], start: usize) -> usize {
+    let mut end = start;
+    while end < text.len() && text[end] != b'\r' as u16 && text[end] != b'\n' as u16 {
+        end += 1;
+    }
+    end
+}
+
+fn list_marker(text: &[u16], start: usize, end: usize) -> Option<ListMarker> {
+    if end >= start + 2 && text[start] == b'-' as u16 && text[start + 1] == b' ' as u16 {
+        return Some(ListMarker::Bullet);
+    }
+    let mut index = start;
+    while index < end && (b'0' as u16..=b'9' as u16).contains(&text[index]) {
+        index += 1;
+    }
+    if index > start
+        && index + 1 < end
+        && text[index] == b'.' as u16
+        && text[index + 1] == b' ' as u16
+    {
+        let digits = String::from_utf16_lossy(&text[start..index]);
+        let value = digits.parse().ok()?;
+        return Some(ListMarker::Number {
+            value,
+            length: index - start + 2,
+        });
+    }
+    None
+}
+
+fn list_key_replacement(text: &[u16], caret: usize, key: u32) -> Option<(usize, usize, String)> {
+    let start = line_start(text, caret);
+    let end = line_end(text, start);
+    let marker = list_marker(text, start, end)?;
+    let marker_end = match marker {
+        ListMarker::Bullet => start + 2,
+        ListMarker::Number { length, .. } => start + length,
+    };
+    if key == VK_BACK.0 as u32 && caret == marker_end {
+        return Some((start, marker_end, String::new()));
+    }
+    if key != VK_RETURN.0 as u32 || caret != end {
+        return None;
+    }
+    if end == marker_end {
+        return Some((start, marker_end, String::new()));
+    }
+    let continuation = match marker {
+        ListMarker::Bullet => "- ".to_string(),
+        ListMarker::Number { value, .. } => format!("{}. ", value.checked_add(1)?),
+    };
+    Some((caret, caret, format!("\r\n{continuation}")))
+}
+
+fn handle_list_key(_main_hwnd: HWND, edit: HWND, key: u32) -> bool {
+    let (start, end) = edit_selection(edit);
+    if start != end {
+        return false;
+    }
+    let Ok(text) = edit_text_units(edit) else {
+        return false;
+    };
+    let Some((replace_start, replace_end, replacement)) =
+        list_key_replacement(&text, start as usize, key)
+    else {
+        return false;
+    };
+    let replacement = crate::win32::to_wide_null(&replacement);
+    let caret = replace_start + replacement.len().saturating_sub(1);
+    // SAFETY: `edit` is live; EM_SETSEL selects the calculated UTF-16 range and EM_REPLACESEL
+    // synchronously replaces it while recording one native undoable edit.
+    unsafe {
+        SendMessageW(
+            edit,
+            EM_SETSEL,
+            WPARAM(replace_start),
+            LPARAM(replace_end as isize),
+        );
+        SendMessageW(
+            edit,
+            EM_REPLACESEL,
+            WPARAM(1),
+            LPARAM(replacement.as_ptr() as isize),
+        );
+        SendMessageW(edit, EM_SETSEL, WPARAM(caret), LPARAM(caret as isize));
+        SendMessageW(edit, EM_SETMODIFY, WPARAM(1), LPARAM(0));
+    }
+    true
+}
+
 unsafe extern "system" fn edit_subclass_proc(
     hwnd: HWND,
     msg: u32,
@@ -582,22 +841,39 @@ unsafe extern "system" fn edit_subclass_proc(
     uid: usize,
     refdata: usize,
 ) -> LRESULT {
-    if msg == WM_MOUSEWHEEL && uid == EDIT_SUBCLASS_ID && refdata != 0 {
-        let main_hwnd = HWND(refdata as *mut c_void);
-        if let Some(delta) = ctrl_wheel_delta(wparam) {
-            apply_wheel_zoom(main_hwnd, delta);
+    let mut main_hwnd = None;
+    let mut select_line = false;
+    if uid == EDIT_SUBCLASS_ID && refdata != 0 {
+        let state_hwnd = HWND(refdata as *mut c_void);
+        main_hwnd = Some(state_hwnd);
+        if msg == WM_CHAR
+            && (wparam.0 == VK_RETURN.0 as usize || wparam.0 == VK_BACK.0 as usize)
+            && handle_list_key(state_hwnd, hwnd, wparam.0 as u32)
+        {
+            refresh_status_bar(state_hwnd);
             return LRESULT(0);
         }
-        reset_wheel_remainder(main_hwnd);
+        if msg == WM_MOUSEWHEEL {
+            if let Some(delta) = ctrl_wheel_delta(wparam) {
+                apply_wheel_zoom(state_hwnd, delta);
+                return LRESULT(0);
+            }
+            reset_wheel_remainder(state_hwnd);
+        }
+        if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK) {
+            select_line = is_triple_click(state_hwnd, hwnd, lparam);
+        }
     }
     // SAFETY: `hwnd` is the live EDIT control Windows passed to this subclass; comctl32 owns
     // the chain and DefSubclassProc forwards the unchanged parameters to the next procedure.
     let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
-    if matches!(msg, WM_KEYDOWN | WM_KEYUP | WM_LBUTTONUP | WM_SETFOCUS)
-        && uid == EDIT_SUBCLASS_ID
-        && refdata != 0
-    {
-        refresh_status_bar(HWND(refdata as *mut c_void));
+    if select_line {
+        select_clicked_line(hwnd, lparam);
+    }
+    if matches!(msg, WM_KEYDOWN | WM_KEYUP | WM_LBUTTONUP | WM_SETFOCUS) {
+        if let Some(state_hwnd) = main_hwnd {
+            refresh_status_bar(state_hwnd);
+        }
     }
     result
 }
@@ -841,7 +1117,9 @@ fn resize_edit_to_client(hwnd: HWND, edit_hwnd: HWND) -> Result<(), String> {
     // SAFETY: edit_hwnd is a newly created child of hwnd and the dimensions derive from the
     // successful client-rectangle query.
     unsafe { MoveWindow(edit_hwnd, 0, top, width, height, true) }
-        .map_err(|error| format!("failed to size new EDIT control: {error}"))
+        .map_err(|error| format!("failed to size new EDIT control: {error}"))?;
+    set_editor_margins(hwnd, edit_hwnd);
+    Ok(())
 }
 
 fn resize_controls_to_client(hwnd: HWND) -> Result<(), String> {
@@ -952,6 +1230,7 @@ fn resize_controls_to_client(hwnd: HWND) -> Result<(), String> {
         let edit_height = (height - top - dpi_scale(hwnd, STATUS_BAR_HEIGHT)).max(0);
         unsafe { MoveWindow(edit_hwnd, 0, top, width, edit_height, true) }
             .map_err(|error| format!("failed to resize EDIT control: {error}"))?;
+        set_editor_margins(hwnd, edit_hwnd);
         update_edit_scrollbar(edit_hwnd);
     }
     Ok(())
@@ -1283,7 +1562,7 @@ fn edit_styles_are_exclusive(edit_styles: &[(HWND, isize)], active_edit: HWND) -
 fn choose_file_path(hwnd: HWND, save: bool) -> Option<std::path::PathBuf> {
     let language = with_state(hwnd, |state| state.settings.language).unwrap_or_default();
     let result = if save {
-        dialogs::choose_save_file(hwnd, language)
+        dialogs::choose_save_file(hwnd, language, None)
     } else {
         dialogs::choose_open_file(hwnd, language)
     };
@@ -1295,6 +1574,37 @@ fn choose_file_path(hwnd: HWND, save: bool) -> Option<std::path::PathBuf> {
             None
         }
     }
+}
+
+fn suggested_save_name(text: &str, fallback: &str) -> String {
+    let first_line = text.split(['\r', '\n']).next().unwrap_or("").trim();
+    let mut name = first_line
+        .chars()
+        .map(|character| {
+            if matches!(
+                character,
+                '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|'
+            ) {
+                ' '
+            } else {
+                character
+            }
+        })
+        .collect::<String>();
+    name = name
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim_end_matches(['.', ' '])
+        .to_string();
+    if name.is_empty() {
+        name = fallback.to_string();
+    }
+    name = name.chars().take(120).collect();
+    if !name.to_ascii_lowercase().ends_with(".txt") {
+        name.push_str(".txt");
+    }
+    name
 }
 
 fn save_active_document(hwnd: HWND, save_as: bool) -> bool {
@@ -1321,12 +1631,39 @@ fn save_document(hwnd: HWND, doc_id: crate::document::DocumentId, save_as: bool)
         return false;
     };
 
+    let control_text = match edit_text(edit) {
+        Ok(text) => text,
+        Err(error) => {
+            dialogs::show_error(hwnd, &error);
+            return false;
+        }
+    };
+    let suggested_name = if existing_path.is_none() {
+        let language = with_state(hwnd, |state| state.settings.language).unwrap_or_default();
+        Some(suggested_save_name(
+            &control_text,
+            crate::i18n::text(language, crate::i18n::Text::Untitled),
+        ))
+    } else {
+        None
+    };
     let path = match existing_path {
-        Some(path) if !save_as => path,
-        _ => match choose_file_path(hwnd, true) {
-            Some(path) => path,
-            None => return false,
+        Some(path) if !save_as => Some(path),
+        _ => match dialogs::choose_save_file(
+            hwnd,
+            with_state(hwnd, |state| state.settings.language).unwrap_or_default(),
+            suggested_name.as_deref(),
+        ) {
+            Ok(Some(path)) => Some(path),
+            Ok(None) => None,
+            Err(error) => {
+                dialogs::show_error(hwnd, &format!("Could not show file dialog: {error}"));
+                None
+            }
         },
+    };
+    let Some(path) = path else {
+        return false;
     };
 
     // One open document per file: a path open in another tab is never written from here.
@@ -1367,13 +1704,6 @@ fn save_document(hwnd: HWND, doc_id: crate::document::DocumentId, save_as: bool)
     {
         return false;
     }
-    let control_text = match edit_text(edit) {
-        Ok(text) => text,
-        Err(error) => {
-            dialogs::show_error(hwnd, &error);
-            return false;
-        }
-    };
     // Unmodified documents keep their loaded bytes; modified ones use the document's EOL.
     let Some(text) = with_state(hwnd, |state| {
         state
@@ -2017,6 +2347,8 @@ fn apply_document_zoom(hwnd: HWND, doc_id: crate::document::DocumentId) {
     // in wParam (null restores the EDIT control's stock font); the font belongs to the window's
     // ZoomFonts cache, which outlives the control. LPARAM TRUE redraws the control.
     let _ = unsafe { SendMessageW(edit, WM_SETFONT, WPARAM(font.0 as usize), LPARAM(1)) };
+    // WM_SETFONT resets the multiline formatting rectangle, so reapply the text insets.
+    set_editor_margins(hwnd, edit);
     sync_zoom_menu(hwnd, percent);
     refresh_status_bar(hwnd);
 }
@@ -3354,8 +3686,10 @@ fn handle_window_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
 mod tests {
     use super::{
         apply_edit_change, classify_command_message, ctrl_wheel_delta, edit_styles_are_exclusive,
-        last_document_close_action, maximized_caption_hit, scale_for_dpi, word_delete_range,
-        LastDocumentCloseAction, WindowCommand, WordDeleteDirection, EDIT_CONTROL_ID,
+        editor_text_rect, last_document_close_action, list_key_replacement, logical_line_range,
+        maximized_caption_hit, scale_for_dpi, suggested_save_name, word_delete_range,
+        ClickSequence, LastDocumentCloseAction, WindowCommand, WordDeleteDirection,
+        EDIT_CONTROL_ID,
     };
     use crate::app::AppState;
     use crate::document::Document;
@@ -3363,6 +3697,7 @@ mod tests {
     use crate::tabs::TabsState;
     use std::path::PathBuf;
     use windows::Win32::Foundation::{LPARAM, RECT, WPARAM};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_BACK, VK_RETURN};
     use windows::Win32::UI::WindowsAndMessaging::EN_CHANGE;
 
     #[test]
@@ -3379,6 +3714,46 @@ mod tests {
 
     fn units(text: &str) -> Vec<u16> {
         text.encode_utf16().collect()
+    }
+
+    #[test]
+    fn list_key_replacement_continues_and_exits_lists() {
+        assert_eq!(
+            list_key_replacement(&units("- texto\r\n"), 7, VK_RETURN.0 as u32),
+            Some((7, 7, "\r\n- ".to_string()))
+        );
+        assert_eq!(
+            list_key_replacement(&units("- "), 2, VK_RETURN.0 as u32),
+            Some((0, 2, String::new()))
+        );
+        assert_eq!(
+            list_key_replacement(&units("9. texto"), 8, VK_RETURN.0 as u32),
+            Some((8, 8, "\r\n10. ".to_string()))
+        );
+        assert_eq!(
+            list_key_replacement(&units("10. "), 4, VK_RETURN.0 as u32),
+            Some((0, 4, String::new()))
+        );
+    }
+
+    #[test]
+    fn list_key_replacement_removes_only_marker_on_backspace() {
+        assert_eq!(
+            list_key_replacement(&units("- "), 2, VK_BACK.0 as u32),
+            Some((0, 2, String::new()))
+        );
+        assert_eq!(
+            list_key_replacement(&units("10. texto"), 4, VK_BACK.0 as u32),
+            Some((0, 4, String::new()))
+        );
+        assert_eq!(
+            list_key_replacement(&units("- texto"), 3, VK_BACK.0 as u32),
+            None
+        );
+        assert_eq!(
+            list_key_replacement(&units("- texto"), 2, VK_RETURN.0 as u32),
+            None
+        );
     }
 
     #[test]
@@ -3510,6 +3885,97 @@ mod tests {
         assert_eq!(scale_for_dpi(34, 144), 51);
         assert_eq!(scale_for_dpi(26, 192), 52);
         assert_eq!(scale_for_dpi(34, 0), 34);
+    }
+
+    #[test]
+    fn editor_text_rect_insets_scaled_content_area() {
+        let rect = editor_text_rect(800, 600, 96);
+        assert_eq!(
+            (rect.left, rect.top, rect.right, rect.bottom),
+            (14, 10, 786, 590)
+        );
+
+        let scaled = editor_text_rect(1000, 750, 120);
+        assert_eq!(
+            (scaled.left, scaled.top, scaled.right, scaled.bottom),
+            (18, 13, 982, 737)
+        );
+
+        let tiny = editor_text_rect(8, 4, 96);
+        assert_eq!((tiny.left, tiny.top, tiny.right, tiny.bottom), (4, 2, 4, 2));
+    }
+
+    #[test]
+    fn logical_line_range_selects_full_line_with_its_terminator() {
+        let text = units("uno\r\ndos\r\ntres");
+        assert_eq!(logical_line_range(&text, 1), (0, 5));
+        assert_eq!(logical_line_range(&text, 3), (0, 5));
+        assert_eq!(logical_line_range(&text, 4), (0, 5));
+        assert_eq!(logical_line_range(&text, 7), (5, 10));
+        assert_eq!(logical_line_range(&text, 10), (10, 14));
+        assert_eq!(logical_line_range(&text, 14), (10, 14));
+        assert_eq!(logical_line_range(&text, 999), (10, 14));
+    }
+
+    #[test]
+    fn logical_line_range_handles_empty_lines_and_bare_breaks() {
+        let text = units("a\r\n\r\nb");
+        assert_eq!(logical_line_range(&text, 0), (0, 3));
+        assert_eq!(logical_line_range(&text, 3), (3, 5));
+        assert_eq!(logical_line_range(&text, 4), (3, 5));
+        assert_eq!(logical_line_range(&text, 5), (5, 6));
+
+        let lf = units("a\nb\n");
+        assert_eq!(logical_line_range(&lf, 0), (0, 2));
+        assert_eq!(logical_line_range(&lf, 1), (0, 2));
+        assert_eq!(logical_line_range(&lf, 2), (2, 4));
+        assert_eq!(logical_line_range(&lf, 4), (4, 4));
+        assert_eq!(logical_line_range(&[], 0), (0, 0));
+    }
+
+    #[test]
+    fn click_sequence_counts_only_matching_clicks_for_line_selection() {
+        let mut sequence = ClickSequence::default();
+        assert_eq!(sequence.record(1, (10, 20), 1_000, 500, (4, 4)), 1);
+        assert_eq!(sequence.record(1, (12, 22), 1_300, 500, (4, 4)), 2);
+        assert_eq!(sequence.record(1, (14, 24), 1_700, 500, (4, 4)), 3);
+        assert_eq!(sequence.record(1, (14, 24), 1_800, 500, (4, 4)), 4);
+        assert_eq!(sequence.record(1, (30, 24), 1_900, 500, (4, 4)), 1);
+        assert_eq!(sequence.record(2, (30, 24), 2_000, 500, (4, 4)), 1);
+        assert_eq!(sequence.record(2, (30, 24), 2_600, 500, (4, 4)), 1);
+    }
+
+    #[test]
+    fn suggested_save_name_cleans_and_adds_extension() {
+        assert_eq!(
+            suggested_save_name("  Apuntes de seguridad  \r\nresto", "Sin título"),
+            "Apuntes de seguridad.txt"
+        );
+        assert_eq!(
+            suggested_save_name("Proyecto: JustNotes", "Sin título"),
+            "Proyecto JustNotes.txt"
+        );
+        assert_eq!(
+            suggested_save_name("Documento / pruebas", "Sin título"),
+            "Documento pruebas.txt"
+        );
+        assert_eq!(
+            suggested_save_name("Mi documento.txt", "Sin título"),
+            "Mi documento.txt"
+        );
+        assert_eq!(suggested_save_name("", "Sin título"), "Sin título.txt");
+        assert_eq!(suggested_save_name("   ", "Sin título"), "Sin título.txt");
+        assert_eq!(suggested_save_name("::::", "Sin título"), "Sin título.txt");
+        assert_eq!(
+            suggested_save_name("Título Español — 日本語", "Sin título"),
+            "Título Español — 日本語.txt"
+        );
+    }
+
+    #[test]
+    fn suggested_save_name_limits_long_first_lines() {
+        let name = suggested_save_name(&"a".repeat(500), "Sin título");
+        assert_eq!(name, format!("{}.txt", "a".repeat(120)));
     }
 
     #[test]
